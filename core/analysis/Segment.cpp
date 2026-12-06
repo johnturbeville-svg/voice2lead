@@ -132,15 +132,28 @@ std::vector<Note> segmentNotes (const std::vector<PitchFrame>& frames, const std
         return c;
     };
     const int scoopMaxFrames = (int) std::lround (0.15 / dt), fallMaxFrames = (int) std::lround (0.25 / dt);
+    // A glide never holds still; a sung note, however short, has a plateau (30 ms with almost no pitch change).
+    auto isGlide = [&] (const Span& sp, float)
+    {
+        if (sp.end - sp.start < minFrames) return true; // too short to be a note of its own
+        int flat = 0;
+        for (int k = sp.start + 1; k < sp.end; ++k)
+        {
+            const bool still = voiced[(size_t) k] && voiced[(size_t) k - 1] && std::abs (midi[(size_t) k] - midi[(size_t) k - 1]) <= 0.04f;
+            flat = still ? flat + 1 : 0;
+            if (flat >= 3) return false;
+        }
+        return true;
+    };
     for (size_t i = 0; i + 1 < spans.size();)
     {
         auto &a = spans[i], &b = spans[i + 1];
         const auto ca = contour (a), cb = contour (b);
         const bool scoop = b.pitchSplitIn && ca.ok && cb.ok && a.end - a.start < scoopMaxFrames
-                        && ca.last - ca.first >= 0.4f && ca.mid < cb.mid - 0.4f;
+                        && ca.last - ca.first >= 0.4f && ca.mid < cb.mid - 0.4f && isGlide (a, ca.mid);
         const bool endsPhrase = i + 2 >= spans.size() || ! spans[i + 2].pitchSplitIn;
         const bool fall = b.pitchSplitIn && ca.ok && cb.ok && b.end - b.start < fallMaxFrames && endsPhrase
-                       && cb.first - cb.last >= 0.4f && cb.mid < ca.mid - 0.4f;
+                       && cb.first - cb.last >= 0.4f && cb.mid < ca.mid - 0.4f && isGlide (b, cb.mid);
         // A glide can be cut into several pieces; after a merge, look at the previous pair again.
         if (scoop) { b.start = a.start; b.pitchSplitIn = a.pitchSplitIn; spans.erase (spans.begin() + (long) i); if (i > 0) --i; }
         else if (fall) { a.end = b.end; spans.erase (spans.begin() + (long) i + 1); if (i > 0) --i; }

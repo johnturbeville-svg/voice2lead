@@ -69,6 +69,42 @@ struct GestureTest : juce::UnitTest
             expect (flat.g.size() == 1 && ! flat.g[0].accent, "no accent");
         }
 
+        beginTest ("legatoRunKeepsEveryNote");
+        {
+            // C D E F G A, 100 ms each, joined by 30 ms glides (how a real voice moves between notes)
+            const int pitches[] = { 60, 62, 64, 65, 67, 69 };
+            synth::Sig s;
+            for (int i = 0; i < 6; ++i)
+            {
+                const double hz = synth::midiToHz (pitches[i]);
+                auto part = synth::sine (hz, 0.1, sr);
+                s.insert (s.end(), part.begin(), part.end());
+                if (i < 5)
+                {
+                    auto g = synth::glide (hz, synth::midiToHz (pitches[i + 1]), 0.03, sr);
+                    s.insert (s.end(), g.begin(), g.end());
+                }
+            }
+            auto r = run (s);
+            expectEquals ((int) r.notes.size(), 6);
+            for (size_t i = 0; i < std::min<size_t> (6, r.notes.size()); ++i) expectEquals (r.notes[i].midiPitch, pitches[i]);
+        }
+
+        beginTest ("slurredGlideIsNotAScoop");
+        {
+            const double c4 = synth::midiToHz (60), e4 = synth::midiToHz (64);
+            for (double glideSec : { 0.04, 0.08, 0.12 })
+            {
+                auto r = run (synth::concat ({ synth::sine (c4, 0.4, sr), synth::glide (c4, e4, glideSec, sr), synth::sine (e4, 0.4, sr) }));
+                expectEquals ((int) r.notes.size(), 2);
+                if (r.g.size() == 2)
+                {
+                    expect (r.g[1].slurredIn, "slurred");
+                    expectEquals (r.g[1].scoopCents, 0.0f, "no scoop for a slur, glide " + juce::String (glideSec));
+                }
+            }
+        }
+
         beginTest ("slurVsTongued");
         {
             const double c4 = synth::midiToHz (60), d4 = synth::midiToHz (62);

@@ -236,6 +236,21 @@ struct MidiTest : juce::UnitTest
             expectEquals (off60, on62 + 19);
         }
 
+        beginTest ("samePitchSlurNoOverlap");
+        {
+            auto p = perfOf ({ note (0.5, 0.5, 50), note (1.0, 0.5, 50) }, { A::NonVibrato, A::NonVibrato });
+            p.gestures[1].slurredIn = true;
+            std::vector<std::pair<int, bool>> ev; // (tick, isOn) for pitch 50
+            for (auto& m : all (v2l::buildMidi (p, takeAt (120), prof)))
+                if (m.isNoteOnOrOff() && m.getNoteNumber() == 50) ev.push_back ({ (int) m.getTimeStamp(), m.isNoteOn() });
+            expectEquals ((int) ev.size(), 4);
+            if (ev.size() == 4)
+            {
+                expect (ev[0] == std::pair { 960, true } && ev[1] == std::pair { 1920, false }, "first note whole");
+                expect (ev[2] == std::pair { 1920, true } && ev[3] == std::pair { 2880, false }, "second note whole");
+            }
+        }
+
         beginTest ("notesOnlyStillPlain");
         {
             auto p = perfOf ({ note (0.1, 0.3, 60) }, { A::Vibrato });

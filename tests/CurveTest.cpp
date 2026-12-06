@@ -2,6 +2,7 @@
 #include "Synth.h"
 #include "Analyzer.h"
 #include "mapping/Mapper.h"
+#include <algorithm>
 
 namespace
 {
@@ -81,6 +82,29 @@ struct CurveTest : juce::UnitTest
             auto p = perform (synth::concat ({ synth::glide (a4 * cents (-400), a4, 0.1, sr), synth::sine (a4, 0.5, sr) }));
             for (auto& b : p.bend) expect (b.value >= -8192 && b.value <= 8191);
             if (p.notes.size() == 1) expect (p.notes[0].articulation == v2l::Articulation::Rip, v2l::articulationName (p.notes[0].articulation));
+        }
+
+        beginTest ("fallBendRules");
+        {
+            const auto prof = v2l::soloTenorDefault();
+            std::vector<v2l::PitchFrame> frames;
+            for (int i = 0; i < 100; ++i) // 1 s at A4, dropping 150 cents over the last 150 ms
+            {
+                const double t = i * 0.01;
+                const double c = t > 0.85 ? -150.0 * (t - 0.85) / 0.15 : 0.0;
+                frames.push_back ({ t, (float) (440.0 * std::pow (2.0, c / 1200.0)), 0.9f, -10.0f });
+            }
+            v2l::Note n { 0, 0, (int64_t) sr, 69, 0.9f, 100, false };
+            v2l::Gesture g;
+            g.fallCents = -150;
+            g.vibrato = true;
+            n.articulation = v2l::Articulation::Vibrato;
+            auto b = v2l::bendCurve ({ n }, { g }, frames, sr, prof);
+            expect (! b.empty() && std::any_of (b.begin(), b.end(), [] (auto& p) { return p.value < -2000; }), "vibrato note keeps its fall bend");
+
+            g.fallCents = -300; // beyond the bend range on a note that isn't a Fall: no clipped bend
+            n.articulation = v2l::Articulation::Rip;
+            expect (v2l::bendCurve ({ n }, { g }, frames, sr, prof).empty(), "no clipped fall bend");
         }
 
         beginTest ("mapPerformanceAssignsArticulations");

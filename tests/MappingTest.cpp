@@ -54,6 +54,17 @@ struct MappingTest : juce::UnitTest
             is (choose (g, 0.6), Articulation::Fall, "fall");
         }
 
+        beginTest ("bigFallBeatsVibratoAndMarcato");
+        {
+            v2l::Gesture g;
+            g.fallCents = -300;
+            g.vibrato = true;
+            is (choose (g, 1.0), Articulation::Fall, "vibrato + fall");
+            g.vibrato = false;
+            g.accent = true;
+            is (choose (g, 1.0), Articulation::Fall, "marcato + fall");
+        }
+
         beginTest ("fallsBackWhenUnavailable");
         {
             auto q = p;

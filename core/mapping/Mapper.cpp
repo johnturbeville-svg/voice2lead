@@ -39,10 +39,10 @@ Articulation chooseArticulation (const Note&, const Gesture& g, double lengthSec
         if (detached && lengthSec < 0.15) return A::Staccato;
         if (g.scoopCents < -200.0f) return A::Rip;
         if (g.scoopCents >= -150.0f && g.scoopCents <= -80.0f) return A::Grace;
+        if (g.fallCents < -100.0f * (float) p.bendRangeSemitones) return A::Fall; // too big to bend: needs the Fall samples
         if (g.vibrato) return A::Vibrato;
         if (g.accent && lengthSec >= 0.6) return A::MarcatoLong;
         if (g.accent && lengthSec >= 0.25) return A::MarcatoMedium;
-        if (g.fallCents < -200.0f) return A::Fall;
         return A::NonVibrato;
     };
     return availableOrFallback (pick(), p);
@@ -99,11 +99,12 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
     {
         const auto& n = notes[i];
         const auto a = n.articulation;
-        if (a == Articulation::Vibrato) continue; // the voice's vibrato is played by the Vibrato samples, never doubled
         const double start = (double) n.startSample / originalRate, end = (double) n.endSample / originalRate;
-        if (g[i].scoopCents < 0 && a != Articulation::Rip && a != Articulation::Grace)
+        const float range = 100.0f * (float) p.bendRangeSemitones;
+        // Vibrato notes get no scoop bend (the vibrato samples play the start); a real fall is still bent.
+        if (g[i].scoopCents < 0 && -g[i].scoopCents <= range && a != Articulation::Vibrato && a != Articulation::Rip && a != Articulation::Grace)
             region (n, start, std::min (end, start + 0.15));
-        if (g[i].fallCents < 0 && a != Articulation::Fall)
+        if (g[i].fallCents < 0 && -g[i].fallCents <= range && a != Articulation::Fall) // never a clipped bend
             region (n, std::max (start + 0.15, end - 0.2), end);
     }
     return out;

@@ -129,6 +129,7 @@ std::vector<Gesture> analyzeGestures (const std::vector<Note>& notes, const std:
             const double gap = start - (double) notes[i - 1].endSample / originalRate;
             const float rise = maxLevel (frames, start - 0.02, start + 0.02) - minLevel (frames, start - 0.06, start);
             g.slurredIn = gap <= 0.03 && rise < 6.0f;
+            if (g.slurredIn) g.scoopCents = 0; // the glide in is the slur from the previous note, played by legato
         }
     }
     return out;

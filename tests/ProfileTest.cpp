@@ -54,6 +54,20 @@ struct ProfileTest : juce::UnitTest
             expectEquals (ks (q, Articulation::Vibrato), 13);
         }
 
+        beginTest ("nonNumericValuesKeepDefaultsAndWarn");
+        {
+            auto q = v2l::soloTenorDefault();
+            juce::StringArray warnings;
+            expect (v2l::profileFromJson (R"({"bendRangeSemitones": "two", "keyswitches": {"Vibrato": "C#-1", "Staccato": null, "Rip": true, "Grace": 19.0}})", q, &warnings));
+            expectEquals (ks (q, Articulation::Vibrato), 13);
+            expectEquals (ks (q, Articulation::Staccato), 16);
+            expectEquals (ks (q, Articulation::Rip), 18);
+            expectEquals (ks (q, Articulation::Grace), 19);
+            expectEquals (q.bendRangeSemitones, 2);
+            for (auto* key : { "Vibrato", "Staccato", "Rip", "bendRangeSemitones" })
+                expect (warnings.joinIntoString (" ").contains (key), juce::String ("warns about ") + key);
+        }
+
         beginTest ("unavailableArticulation");
         {
             auto q = v2l::soloTenorDefault();

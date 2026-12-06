@@ -55,8 +55,11 @@ void Voice2LeadProcessor::loadProfile()
         file.replaceWithText (v2l::profileToJson (profile)); // so John can edit the keyswitches
         return;
     }
-    if (! v2l::profileFromJson (file.loadFileAsString(), profile))
+    juce::StringArray bad;
+    if (! v2l::profileFromJson (file.loadFileAsString(), profile, &bad))
         profileNotice = "Profile file unreadable: using defaults.";
+    else if (! bad.isEmpty())
+        profileNotice = "Profile: ignored " + bad.joinIntoString (", ") + " (must be numbers).";
 }
 
 void Voice2LeadProcessor::parameterChanged (const juce::String&, float)

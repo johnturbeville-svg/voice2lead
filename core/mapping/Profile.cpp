@@ -33,13 +33,19 @@ juce::String profileToJson (const InstrumentProfile& p)
     return juce::JSON::toString (juce::var (o));
 }
 
-bool profileFromJson (const juce::String& json, InstrumentProfile& out)
+bool profileFromJson (const juce::String& json, InstrumentProfile& out, juce::StringArray* warnings)
 {
     const auto v = juce::JSON::parse (json);
     if (! v.isObject()) return false;
 
     auto p = out;
-    auto getInt = [&] (const char* key, int& field) { if (v.hasProperty (key)) field = (int) v[key]; };
+    // Only real numbers count: "C#-1", null or true would silently become MIDI note 0 or 1.
+    auto number = [&] (const juce::var& x, const juce::String& key, int& field)
+    {
+        if (x.isInt() || x.isInt64() || x.isDouble()) field = (int) x;
+        else if (warnings != nullptr) warnings->add (key);
+    };
+    auto getInt = [&] (const char* key, int& field) { if (v.hasProperty (key)) number (v[key], key, field); };
     if (v.hasProperty ("name")) p.name = v["name"].toString();
     if (v.hasProperty ("confirmed")) p.confirmed = (bool) v["confirmed"];
     getInt ("lowNote", p.lowNote);
@@ -52,8 +58,11 @@ bool profileFromJson (const juce::String& json, InstrumentProfile& out)
 
     if (auto ks = v["keyswitches"]; ks.isObject())
         for (int i = 0; i < (int) Articulation::Count; ++i)
-            if (ks.hasProperty (articulationName ((Articulation) i)))
-                p.keyswitch[(size_t) i] = juce::jlimit (-1, 127, (int) ks[articulationName ((Articulation) i)]);
+            if (const auto* key = articulationName ((Articulation) i); ks.hasProperty (key))
+            {
+                number (ks[key], key, p.keyswitch[(size_t) i]);
+                p.keyswitch[(size_t) i] = juce::jlimit (-1, 127, p.keyswitch[(size_t) i]);
+            }
 
     // Keep values sane even if hand-edited badly.
     p.bendRangeSemitones = juce::jlimit (1, 24, p.bendRangeSemitones);

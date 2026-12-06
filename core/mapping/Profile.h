@@ -23,6 +23,7 @@ struct InstrumentProfile
 InstrumentProfile soloTenorDefault();
 juce::String profileToJson (const InstrumentProfile&);
 
-/** Returns false if json isn't a JSON object (out unchanged). Missing fields keep out's current values. */
-bool profileFromJson (const juce::String& json, InstrumentProfile& out);
+/** Returns false if json isn't a JSON object (out unchanged). Missing fields keep out's current values.
+    Fields that aren't numbers keep their current values and their names are added to warnings. */
+bool profileFromJson (const juce::String& json, InstrumentProfile& out, juce::StringArray* warnings = nullptr);
 } // namespace v2l
