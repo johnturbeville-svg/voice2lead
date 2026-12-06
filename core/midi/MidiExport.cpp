@@ -95,7 +95,7 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
         track.addEvent (juce::MidiMessage::noteOn (ch, n.midiPitch, vel (n.velocity)), on);
 
         double off = t.ticks (n.endSample);
-        if (p.legatoOverlap && i + 1 < perf.notes.size() && i + 1 < perf.gestures.size() && perf.gestures[i + 1].slurredIn
+        if (p.legatoOverlap && i + 1 < perf.notes.size() && perf.notes[i + 1].slurredIn
             && perf.notes[i + 1].midiPitch != n.midiPitch) // same pitch: an overlap would cut the repeat short
             off = std::max (off, t.ticks (perf.notes[i + 1].startSample) + overlap); // slur: overlap into the next note
         track.addEvent (juce::MidiMessage::noteOff (ch, n.midiPitch), off);

@@ -226,7 +226,7 @@ struct MidiTest : juce::UnitTest
         beginTest ("slurOverlap");
         {
             auto p = perfOf ({ note (0.1, 0.3, 60), note (0.4, 0.3, 62) }, { A::NonVibrato, A::NonVibrato });
-            p.gestures[1].slurredIn = true;
+            p.notes[1].slurredIn = true;
             int off60 = -1, on62 = -1;
             for (auto& m : all (v2l::buildMidi (p, takeAt (120), prof)))
             {
@@ -239,7 +239,7 @@ struct MidiTest : juce::UnitTest
         beginTest ("samePitchSlurNoOverlap");
         {
             auto p = perfOf ({ note (0.5, 0.5, 50), note (1.0, 0.5, 50) }, { A::NonVibrato, A::NonVibrato });
-            p.gestures[1].slurredIn = true;
+            p.notes[1].slurredIn = true;
             std::vector<std::pair<int, bool>> ev; // (tick, isOn) for pitch 50
             for (auto& m : all (v2l::buildMidi (p, takeAt (120), prof)))
                 if (m.isNoteOnOrOff() && m.getNoteNumber() == 50) ev.push_back ({ (int) m.getTimeStamp(), m.isNoteOn() });

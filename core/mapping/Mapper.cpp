@@ -121,6 +121,7 @@ Performance mapPerformance (const std::vector<Note>& notes, const std::vector<Pi
         const double len = (double) (n.endSample - n.startSample) / take.sampleRate;
         const double gapAfter = i + 1 < perf.notes.size() ? (double) (perf.notes[i + 1].startSample - n.endSample) / take.sampleRate : 1e9;
         n.articulation = chooseArticulation (n, perf.gestures[i], len, gapAfter, p);
+        n.slurredIn = perf.gestures[i].slurredIn; // on the note, so it survives edits
     }
     perf.dynamics = dynamicsCurve (frames, take.sampleRate);
     perf.bend = bendCurve (perf.notes, perf.gestures, frames, take.sampleRate, p);

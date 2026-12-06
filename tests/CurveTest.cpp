@@ -107,6 +107,12 @@ struct CurveTest : juce::UnitTest
             expect (v2l::bendCurve ({ n }, { g }, frames, sr, prof).empty(), "no clipped fall bend");
         }
 
+        beginTest ("mapPerformanceCopiesSlur");
+        {
+            auto p = perform (synth::concat ({ synth::sine (synth::midiToHz (60), 0.3, sr), synth::sine (synth::midiToHz (62), 0.3, sr) }));
+            expect (p.notes.size() == 2 && p.notes[1].slurredIn && ! p.notes[0].slurredIn);
+        }
+
         beginTest ("mapPerformanceAssignsArticulations");
         {
             auto p = perform (synth::vibrato (a4, 1.0, sr, 0.5f, 5.5, 40));
