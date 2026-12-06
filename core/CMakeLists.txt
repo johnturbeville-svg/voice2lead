@@ -6,4 +6,5 @@ target_include_directories(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(v2l_core INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/V2LTypes.h
     ${CMAKE_CURRENT_SOURCE_DIR}/analysis/Resample.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/analysis/Pitch.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/analysis/Pitch.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/analysis/Onsets.cpp)

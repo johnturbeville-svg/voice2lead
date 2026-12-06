@@ -3,7 +3,8 @@ juce_add_console_app(v2l_tests PRODUCT_NAME "v2l_tests")
 target_sources(v2l_tests PRIVATE
     TestMain.cpp
     SmokeTest.cpp
-    PitchTest.cpp)
+    PitchTest.cpp
+    OnsetTest.cpp)
 
 target_include_directories(v2l_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
