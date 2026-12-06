@@ -178,3 +178,43 @@ Performance mapPerformance (const std::vector<Note>& notes, const std::vector<Pi
 - [ ] **Step 2:** Run the tests. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run both suites, then build the VST3 + Standalone with no warnings in our sources. Commit `feat(plugin): articulations, dynamics and bends in the dragged clip`.
+
+### Task 6: Snap to key (added at John's request, 2026-12-06)
+
+**Files:** Modify `core/V2LTypes.h` (Note gains `float centsOff = 0;` = sung median minus midiPitch, in cents, set by `segmentNotes`), `core/analysis/Segment.cpp`. Create `core/mapping/Snap.h/.cpp`, `tests/SnapTest.cpp`. Modify the processor (params `snapRoot` choice C..B, `snapType` choice), the editor (two combo boxes) and the M2 checklist.
+
+**Interfaces (produces):**
+```cpp
+enum class SnapType { Off, Major, Minor, MajorPentatonic, MinorPentatonic, Blues,
+                      ChordMajor, ChordMinor, Chord7, ChordMaj7, ChordM7, ChordM7b5, ChordDim, ChordDim7, ChordAug,
+                      ChordSus2, ChordSus4, Chord7Sus4, Chord6, ChordM6, ChordAdd9, Chord9, ChordMaj9, ChordM9, Chord11, Chord13, Count };
+const char* snapTypeName (SnapType);              // UI text: "Off", "Major", ..., "m7b5", "13"
+std::vector<int> snapIntervals (SnapType);         // semitones above the root, e.g. Major {0,2,4,5,7,9,11}; 9 → {0,2,4,7,10}
+int snapPitch (float sungMidi, int root, SnapType); // nearest allowed pitch; exact tie → toward the sung side (up if sungMidi > midpoint), else up
+void snapNotes (std::vector<Note>& notes, int root, SnapType); // midiPitch only; Off = unchanged
+```
+- Pitch classes, root 0 = C:
+  - Scales:
+    - Minor = natural minor {0,2,3,5,7,8,10}
+    - MajorPentatonic {0,2,4,7,9}
+    - MinorPentatonic {0,3,5,7,10}
+    - Blues {0,3,5,6,7,10}
+  - Chords:
+    - maj {0,4,7}, min {0,3,7}
+    - 7 {0,4,7,10}, maj7 {0,4,7,11}, m7 {0,3,7,10}, m7b5 {0,3,6,10}
+    - dim {0,3,6}, dim7 {0,3,6,9}, aug {0,4,8}
+    - sus2 {0,2,7}, sus4 {0,5,7}, 7sus4 {0,5,7,10}
+    - 6 {0,4,7,9}, m6 {0,3,7,9}
+    - add9 {0,2,4,7}, 9 {0,2,4,7,10}, maj9 {0,2,4,7,11}, m9 {0,2,3,7,10}
+    - 11 {0,2,4,5,7,10}, 13 {0,2,4,7,9,10}
+- Snapping happens **after** `mapPerformance` (gestures and bends are relative to the sung pitch, so they stay valid).
+
+- [ ] **Step 1: Failing tests** (UnitTest "Snap"):
+  - `offLeavesNotes`
+  - `majorScale` (C major: C#4+0.3 → D4 (62); C#4−0.3 → C4 (60); F#4 → G4 on an exact tie sung sharp)
+  - `minorPentatonicInA` (root A: E4 stays 64, F4 → E4 or G4 by side)
+  - `chordArpeggio` (C maj7: 62 → 60 or 64 by side, 69 → 71 if sung sharp)
+  - `everyTypeHasRootAndSortedIntervals`
+  - `centsOffRecorded` (a sine at 50 cents sharp of A4 → note 69 with centsOff ≈ +50 ±10, or 70 with ≈ −50)
+- [ ] **Step 2:** Run the tests. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run the tests. Expected: PASS. Commit `feat: snap to key (scales and chord tones)`.
+- [ ] **Step 5:** Processor/editor wiring with processor test `snapAppliesToClip` (sing 61.4 → C major snap gives a clip note 62; Off gives 61). Changing either menu re-runs analysis. Commit.

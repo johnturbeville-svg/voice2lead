@@ -132,6 +132,10 @@ Mapping rules for v1 (each rule is a small, testable function):
 ### 6.7 State
 - Plugin state (versioned) holds parameters, the profile ID, the take's analysis, John's edits as reconstructable layers (analysis → edits), and the captured audio itself (float, mono, ≤60 s). Embedding the audio means FL projects reopen with the take intact and no separate media management (a Ponytail call: takes are short, so the simplest storage wins).
 
+### 6.8a Snap to key (John, 2026-12-06)
+- A **Key** menu (C..B) and a **Snap** menu: Off (default), Major, Minor, Major Pentatonic, Minor Pentatonic and Blues scales, plus chord tones for Major, Minor, 7, Maj7, m7, m7b5, dim, dim7, aug, sus2, sus4, 7sus4, 6, m6, add9, 9, Maj9, m9, 11 and 13.
+- Each note moves to the nearest allowed pitch. An exact tie goes toward the side the voice was on. Only pitches change; timing, articulations, bends and dynamics stay as sung. Off restores the sung pitches.
+
 ### 6.8 Code shape
 - Pure C++ core with no JUCE GUI dependency (`analysis/`, `mapping/`, `midi/`) so it is unit-testable and reusable in PADLAB. JUCE plugin wrapper + editor on top.
 - CMake with JUCE pinned to one version (9.0.6, the current release as of 2026-12-06) via FetchContent or a submodule. Visual Studio 2026 generator on Windows. Claude also compiles the core and tests on Linux to catch errors before John builds.
