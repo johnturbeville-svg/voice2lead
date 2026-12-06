@@ -107,7 +107,7 @@ Voice2LeadEditor::~Voice2LeadEditor()
 
 void Voice2LeadEditor::refreshFromResult()
 {
-    noteStrip.setNotes (proc.getTake(), proc.getPerformance().notes);
+    noteStrip.setNotes (proc.getTake(), proc.getPerformance().notes, proc.getTakeId());
     const bool hasNotes = ! proc.getPerformance().notes.empty();
     dragHandle.setEnabled (hasNotes);
     saveButton.setEnabled (hasNotes);

@@ -5,18 +5,37 @@ namespace
 constexpr double minSplitSec = 0.03;
 } // namespace
 
-void NoteStrip::setNotes (const v2l::Take& take, const v2l::Notes& notesToShow)
+namespace
 {
-    if (take.audio.size() != audio.size() || std::abs (take.sampleRate - sampleRate) > 0.5)
+bool sameNotes (const v2l::Notes& a, const v2l::Notes& b)
+{
+    return std::equal (a.begin(), a.end(), b.begin(), b.end(), [] (const v2l::Note& x, const v2l::Note& y)
     {
+        return x.startSample == y.startSample && x.endSample == y.endSample && x.midiPitch == y.midiPitch && x.articulation == y.articulation;
+    });
+}
+} // namespace
+
+void NoteStrip::setNotes (const v2l::Take& take, const v2l::Notes& notesToShow, int takeId)
+{
+    const bool newTake = takeId != shownTakeId;
+    if (newTake)
+    {
+        shownTakeId = takeId;
         audio = take.audio;
         sampleRate = take.sampleRate;
         buildPeaks();
     }
-    notes = notesToShow;
 
-    // Drop selections that no longer exist (after undo, re-analysis or a new take).
-    selection.erase (std::remove_if (selection.begin(), selection.end(), [this] (int i) { return i >= (int) notes.size(); }), selection.end());
+    // Indices only mean the same notes after our own edit; after an undo, re-analysis or new take, start over.
+    if (newTake || ! sameNotes (notesToShow, lastEmitted))
+    {
+        selection.clear();
+        dragging = false;
+        dragSemitones = 0;
+    }
+    lastEmitted.clear();
+    notes = notesToShow;
 
     if (! dragging && ! notes.empty())
     {
@@ -227,11 +246,14 @@ void NoteStrip::showMenu (int hit, int64_t sample)
     m.addItem (5, "Delete", ! selection.empty());
 
     const auto minSamples = (int64_t) (minSplitSec * sampleRate);
+    const auto hitStart = hit >= 0 ? notes[(size_t) hit].startSample : -1;
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
-                     [safe = juce::Component::SafePointer<NoteStrip> (this), hit, sample, minSamples] (int choice)
+                     [safe = juce::Component::SafePointer<NoteStrip> (this), hit, hitStart, sample, minSamples] (int choice)
                      {
                          auto* self = safe.getComponent();
                          if (self == nullptr || choice == 0) return;
+                         // The notes may have changed while the menu was open (analysis, undo): act only if still valid.
+                         if (choice == 1 && (hit >= (int) self->notes.size() || self->notes[(size_t) hit].startSample != hitStart)) return;
                          const auto n = self->notes;
                          const auto sel = self->selection;
                          if (choice >= 100) self->edit (v2l::setArticulation (n, sel, (v2l::Articulation) (choice - 100)));

@@ -316,6 +316,80 @@ struct EditsTest : juce::UnitTest
             expectEquals (pitch0 (rig2), 57, "undo goes back to the detection");
         }
 
+        beginTest ("saveDuringReloadKeepsEdits");
+        {
+            juce::MemoryBlock first, second;
+            {
+                Rig rig;
+                rig.recordTake (100);
+                rig.settle();
+                bump (rig);
+                rig.proc.getStateInformation (first);
+            }
+            {
+                Rig rig; // FL loads the project and saves again before the analysis finishes
+                rig.proc.setStateInformation (first.getData(), (int) first.getSize());
+                rig.proc.getStateInformation (second);
+                rig.settle();
+            }
+            Rig rig3;
+            rig3.proc.setStateInformation (second.getData(), (int) second.getSize());
+            rig3.settle();
+            expectEquals (pitch0 (rig3), 59, "edits survive an early save");
+        }
+
+        beginTest ("saveDuringNewTakeAnalysisDoesNotCarryEdits");
+        {
+            juce::MemoryBlock state;
+            {
+                Rig rig;
+                rig.recordTake (100);
+                rig.settle();
+                bump (rig, 5); // take A edited to 62
+                rig.hz = 330.0; // take B is an E4 (64)
+                rig.recordTake (100);
+                rig.proc.handleUpdateNowIfNeeded(); // take B's analysis is running
+                rig.proc.getStateInformation (state);
+                rig.settle();
+            }
+            Rig rig2;
+            rig2.proc.setStateInformation (state.getData(), (int) state.getSize());
+            rig2.settle();
+            expectEquals (pitch0 (rig2), 64, "take B's own notes, not take A's edits");
+        }
+
+        beginTest ("newTakeDropsPendingProjectEdits");
+        {
+            juce::MemoryBlock state;
+            {
+                Rig rig;
+                rig.recordTake (100);
+                rig.settle();
+                bump (rig, 5);
+                rig.proc.getStateInformation (state);
+            }
+            Rig rig2;
+            rig2.proc.setStateInformation (state.getData(), (int) state.getSize());
+            rig2.hz = 330.0;
+            rig2.recordTake (100); // a new take before the project's analysis lands
+            rig2.settle();
+            expectEquals (pitch0 (rig2), 64, "the new take's notes");
+            expect (! rig2.proc.canUndo());
+        }
+
+        beginTest ("takeIdChangesPerTake");
+        {
+            Rig rig;
+            rig.recordTake (50);
+            rig.settle();
+            const int first = rig.proc.getTakeId();
+            bump (rig);
+            expectEquals (rig.proc.getTakeId(), first, "edits keep the take");
+            rig.recordTake (50);
+            rig.settle();
+            expect (rig.proc.getTakeId() != first, "a new take gets a new id");
+        }
+
         beginTest ("clipUsesEditedNotes");
         {
             Rig rig;

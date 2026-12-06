@@ -194,6 +194,10 @@ void Voice2LeadProcessor::handleAsyncUpdate()
         if (isStandalone()) manualRecord = false;
         else params.getParameter ("armed")->setValueNotifyingHost (0.0f); // so playback can't overwrite this take
         takePending = false;
+        {
+            const juce::ScopedLock sl (dataLock);
+            savedNotes.reset(); // a new recording replaces the loaded project's take and its edits
+        }
         startAnalysis (std::move (t), true);
     }
 
@@ -221,10 +225,11 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
     const auto snap = (v2l::SnapType) (int) params.getRawParameterValue ("snapType")->load();
     const int gen = ++generation;
     analyzing = true;
-    pendingNewTake = pendingNewTake || newTake; // a superseded new-take analysis still starts a new history
+    if (newTake) ++takeId;
     {
         const juce::ScopedLock sl (dataLock);
         take = t;
+        pendingNewTake = pendingNewTake || newTake; // a superseded new-take analysis still starts a new history
     }
 
     pool.addJob ([this, t = std::move (t), sensitivity, root, snap, gen, newTake, prof = profile]
@@ -247,13 +252,13 @@ void Voice2LeadProcessor::applyResult (Finished f)
 {
     int flagged = 0;
     for (auto& n : f.performance.notes) flagged += n.lowConfidence ? 1 : 0;
-    detectedNotes = f.performance.notes;
-    if (f.newTake || pendingNewTake) history.reset (detectedNotes);
-    else history.push (detectedNotes); // a re-analysis of the same take: undo returns to the edits
-    pendingNewTake = false;
-    if (savedNotes) { history.push (*savedNotes); savedNotes.reset(); } // project reload: edits on top
     {
         const juce::ScopedLock sl (dataLock);
+        detectedNotes = f.performance.notes;
+        if (f.newTake || pendingNewTake) history.reset (detectedNotes);
+        else history.push (detectedNotes); // a re-analysis of the same take: undo returns to the edits
+        pendingNewTake = false;
+        if (savedNotes) { history.push (*savedNotes); savedNotes.reset(); } // project reload: edits on top
         result = std::move (f.result);
         performance = std::move (f.performance);
         performance.notes = history.current();
@@ -330,6 +335,10 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
             t.audio[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
 
     notice = reader->lengthInSamples > maxLen ? "File longer than 60 s: using the first 60 s." : "";
+    {
+        const juce::ScopedLock sl (dataLock);
+        savedNotes.reset(); // a new file replaces the loaded project's take and its edits
+    }
     startAnalysis (std::move (t), true);
     return true;
 }
@@ -363,23 +372,28 @@ void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
         state.setProperty ("tsDen", take.pos.tsDen, nullptr);
         state.setProperty ("audio", juce::MemoryBlock (take.audio.data(), take.audio.size() * sizeof (float)), nullptr);
 
-        // v2: the edited notes, applied on top of the re-analysis when the project loads.
-        juce::ValueTree notes ("notes");
-        for (auto& n : performance.notes)
+        // v2: the edited notes, applied on top of the re-analysis when the project loads. They must belong to
+        // the saved take: while a loaded project is still analysing, its own saved notes; while a new take is
+        // analysing, nothing (that take has no edits yet, and an empty list would mean "all notes deleted").
+        if (savedNotes || ! pendingNewTake)
         {
-            juce::ValueTree v ("note");
-            v.setProperty ("start", (juce::int64) n.startSample, nullptr);
-            v.setProperty ("end", (juce::int64) n.endSample, nullptr);
-            v.setProperty ("pitch", n.midiPitch, nullptr);
-            v.setProperty ("vel", n.velocity, nullptr);
-            v.setProperty ("art", (int) n.articulation, nullptr);
-            v.setProperty ("slur", n.slurredIn, nullptr);
-            v.setProperty ("low", n.lowConfidence, nullptr);
-            v.setProperty ("conf", n.confidence, nullptr);
-            v.setProperty ("cents", n.centsOff, nullptr);
-            notes.appendChild (v, nullptr);
+            juce::ValueTree notes ("notes");
+            for (auto& n : savedNotes ? *savedNotes : performance.notes)
+            {
+                juce::ValueTree v ("note");
+                v.setProperty ("start", (juce::int64) n.startSample, nullptr);
+                v.setProperty ("end", (juce::int64) n.endSample, nullptr);
+                v.setProperty ("pitch", n.midiPitch, nullptr);
+                v.setProperty ("vel", n.velocity, nullptr);
+                v.setProperty ("art", (int) n.articulation, nullptr);
+                v.setProperty ("slur", n.slurredIn, nullptr);
+                v.setProperty ("low", n.lowConfidence, nullptr);
+                v.setProperty ("conf", n.confidence, nullptr);
+                v.setProperty ("cents", n.centsOff, nullptr);
+                notes.appendChild (v, nullptr);
+            }
+            state.appendChild (notes, nullptr);
         }
-        state.appendChild (notes, nullptr);
     }
     juce::MemoryOutputStream out (dest, false);
     state.writeToStream (out);
@@ -406,7 +420,7 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
         t.audio.resize (mb->getSize() / sizeof (float));
         mb->copyTo (t.audio.data(), 0, t.audio.size() * sizeof (float));
     }
-    savedNotes.reset();
+    std::optional<v2l::Notes> loadedNotes;
     if (const auto notes = state.getChildWithName ("notes"); notes.isValid() && ! t.audio.empty())
     {
         v2l::Notes loaded;
@@ -424,7 +438,11 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
             n.centsOff = v.getProperty ("cents", 0.0f);
             if (n.endSample > n.startSample) loaded.push_back (n);
         }
-        savedNotes = v2l::transpose (std::move (loaded), {}, 0); // sorts and renumbers
+        loadedNotes = v2l::transpose (std::move (loaded), {}, 0); // sorts and renumbers
+    }
+    {
+        const juce::ScopedLock sl (dataLock);
+        savedNotes = std::move (loadedNotes);
     }
     if (! t.audio.empty()) startAnalysis (std::move (t), true);
 }

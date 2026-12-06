@@ -12,7 +12,8 @@ class NoteStrip : public juce::Component, public juce::SettableTooltipClient
 public:
     NoteStrip() { setWantsKeyboardFocus (true); }
 
-    void setNotes (const v2l::Take& take, const v2l::Notes& notesToShow);
+    /** takeId changes with every new take; the selection is kept only across this view's own edits. */
+    void setNotes (const v2l::Take& take, const v2l::Notes& notesToShow, int takeId);
 
     std::function<void (v2l::Notes)> onEdit; // one undoable step
     std::function<void()> onUndo, onRedo;
@@ -26,7 +27,7 @@ public:
 
 private:
     void buildPeaks();
-    void edit (v2l::Notes n) { if (onEdit) onEdit (std::move (n)); }
+    void edit (v2l::Notes n) { lastEmitted = n; if (onEdit) onEdit (std::move (n)); }
     void showMenu (int hit, int64_t sample);
     juce::Rectangle<float> noteArea() const { return getLocalBounds().toFloat().withTrimmedBottom (20.0f); }
     float rowHeight() const { return noteArea().getHeight() / (float) (hi - lo + 1); }
@@ -39,6 +40,8 @@ private:
     double sampleRate = 48000;
     v2l::Notes notes;
     v2l::Selection selection;
+    v2l::Notes lastEmitted; // our own last edit, to tell it apart from undo/re-analysis
+    int shownTakeId = -1;
     int lo = 48, hi = 72;     // pitch range on screen, fixed while dragging
     bool dragging = false;
     int dragSemitones = 0;

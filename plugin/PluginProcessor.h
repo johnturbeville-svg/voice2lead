@@ -67,6 +67,7 @@ public:
     static juce::File getProfileFile();
     juce::MidiFile makeClip() const; // what Drag MIDI and Save .mid write
     const v2l::Take& getTake() const { return take; }
+    int getTakeId() const { return takeId; } // changes with every new take (not with edits)
     float getInputPeak() const { return inputPeak.load(); }
     juce::String getStatus() const;
 
@@ -99,7 +100,8 @@ private:
     v2l::NoteHistory history;              // performance.notes always mirrors history.current()
     v2l::Notes detectedNotes;              // the latest analysis, for "Restore detected take"
     std::optional<v2l::Notes> savedNotes;  // edited notes from a loaded project, applied on the first result
-    bool pendingNewTake = false;
+    bool pendingNewTake = false;          // savedNotes and pendingNewTake are guarded by dataLock
+    int takeId = 0;
     std::atomic<bool> reanalyseRequested { false };
     int generation = 0, finishedGeneration = 0;
     bool analyzing = false;

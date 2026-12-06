@@ -7,7 +7,7 @@ Sing a phrase, then try each edit on the note view. After each one, drag the cli
 - [ ] **Drag** a selected note up or down: it moves by semitones as you drag, and the move is applied when you let go.
 - [ ] **Right-click** a note for the menu:
   - [ ] **Articulation ▸**: pick one (e.g. Vibrato), and the tag on the note changes.
-  - [ ] **Split here**: the note splits where you clicked, and the two halves play legato.
+  - [ ] **Split here**: the note splits where you clicked into two notes of the same pitch. The second half re-attacks, which is useful for re-tonguing a long note.
   - [ ] **Merge selected** (select 2+ first): the notes become one.
   - [ ] **Octave up** / **Octave down**
   - [ ] **Delete**
@@ -24,4 +24,5 @@ Sing a phrase, then try each edit on the note view. After each one, drag the cli
 
 ## Saving
 - [ ] Edit some notes, save the FL project, close and reopen it: your edited notes are still there. **Undo** goes back to what was detected.
+- [ ] Reopen the project and **save again straight away** (before the notes appear). Reopen once more: your edits are still there.
 - [ ] A new recording starts a fresh undo history.
