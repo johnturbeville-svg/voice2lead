@@ -5,7 +5,8 @@ target_sources(v2l_tests PRIVATE
     SmokeTest.cpp
     PitchTest.cpp
     OnsetTest.cpp
-    SegmentTest.cpp)
+    SegmentTest.cpp
+    MidiTest.cpp)
 
 target_include_directories(v2l_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
