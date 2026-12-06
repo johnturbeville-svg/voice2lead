@@ -6,9 +6,10 @@ target_sources(v2l_tests PRIVATE
     PitchTest.cpp
     OnsetTest.cpp
     SegmentTest.cpp
-    MidiTest.cpp)
+    MidiTest.cpp
+    CaptureTest.cpp)
 
-target_include_directories(v2l_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(v2l_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/plugin)
 
 target_compile_definitions(v2l_tests PRIVATE
     JUCE_USE_CURL=0

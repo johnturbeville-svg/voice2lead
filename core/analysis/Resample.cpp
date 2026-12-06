@@ -1,13 +1,14 @@
 #include "Resample.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <algorithm>
+#include <cmath>
 
 namespace v2l
 {
 std::vector<float> toAnalysisRate (const std::vector<float>& in, double inRate, double outRate)
 {
     if (in.empty()) return {};
-    if (inRate == outRate) return in;
+    if (std::abs (inRate - outRate) < 1e-6) return in;
 
     // Anti-alias before decimating: two cascaded 2nd-order low-passes.
     std::vector<float> x (in);
