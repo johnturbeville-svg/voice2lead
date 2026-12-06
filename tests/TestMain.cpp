@@ -5,7 +5,7 @@ int main()
 {
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
-    runner.runAllTests();
+    runner.runTestsInCategory ("v2l");
 
     int failures = 0;
     for (int i = 0; i < runner.getNumResults(); ++i)

@@ -4,14 +4,14 @@ target_sources(v2l_tests PRIVATE
     TestMain.cpp
     SmokeTest.cpp
     PitchTest.cpp
-    OnsetTest.cpp)
+    OnsetTest.cpp
+    SegmentTest.cpp)
 
 target_include_directories(v2l_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_compile_definitions(v2l_tests PRIVATE
     JUCE_USE_CURL=0
-    JUCE_WEB_BROWSER=0
-    JUCE_UNIT_TESTS=1)
+    JUCE_WEB_BROWSER=0)
 
 target_link_libraries(v2l_tests PRIVATE
     v2l_core
