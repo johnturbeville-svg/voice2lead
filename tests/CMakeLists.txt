@@ -31,3 +31,5 @@ target_compile_definitions(v2l_plugin_tests PRIVATE $<TARGET_PROPERTY:Voice2Lead
 target_link_libraries(v2l_plugin_tests PRIVATE Voice2Lead)
 add_test(NAME v2l_plugin_tests COMMAND v2l_plugin_tests)
 target_sources(v2l_tests PRIVATE ProfileTest.cpp)
+target_sources(v2l_tests PRIVATE GestureTest.cpp)
+target_sources(v2l_tests PRIVATE MappingTest.cpp)

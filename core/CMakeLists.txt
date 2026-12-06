@@ -12,3 +12,5 @@ target_sources(v2l_core INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Analyzer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/midi/MidiExport.cpp)
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/mapping/Profile.cpp)
+target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/analysis/Gestures.cpp)
+target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/mapping/Mapper.cpp)

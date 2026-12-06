@@ -29,7 +29,7 @@ float percentile (std::vector<float> v, double q)
     return v[k];
 }
 
-struct Span { int start, end; }; // frame indices, end exclusive
+struct Span { int start, end; bool pitchSplitIn = false; }; // frame indices, end exclusive; pitchSplitIn = began at a pitch change, no gap
 } // namespace
 
 std::vector<Note> segmentNotes (const std::vector<PitchFrame>& frames, const std::vector<double>& onsets,
@@ -73,7 +73,8 @@ std::vector<Note> segmentNotes (const std::vector<PitchFrame>& frames, const std
     // Walk the frames, opening and closing spans.
     std::vector<Span> spans;
     int cur = -1, lastVoiced = -1, pending = 0;
-    auto close = [&] (int end) { spans.push_back ({ cur, end }); cur = -1; pending = 0; };
+    bool curPitchSplit = false;
+    auto close = [&] (int end) { spans.push_back ({ cur, end, curPitchSplit }); cur = -1; pending = 0; curPitchSplit = false; };
     auto noteMedian = [&] (int upTo)
     {
         std::vector<float> v;
@@ -109,6 +110,7 @@ std::vector<Note> segmentNotes (const std::vector<PitchFrame>& frames, const std
                 const int at = i - pending + 1;
                 close (at);
                 cur = at;
+                curPitchSplit = true;
             }
         }
         else
@@ -119,14 +121,41 @@ std::vector<Note> segmentNotes (const std::vector<PitchFrame>& frames, const std
     }
     if (cur >= 0) close (lastVoiced + 1);
 
+    // A quick scoop up into a note, or a fall off its end, is part of that note, not a note of its own.
+    auto contour = [&] (const Span& sp)
+    {
+        std::vector<float> v;
+        for (int k = sp.start; k < sp.end; ++k)
+            if (voiced[(size_t) k]) v.push_back (midi[(size_t) k]);
+        struct { float first, last, mid; bool ok; } c { 0, 0, 0, v.size() >= 2 };
+        if (c.ok) { c.first = v.front(); c.last = v.back(); c.mid = median (v); }
+        return c;
+    };
+    const int scoopMaxFrames = (int) std::lround (0.15 / dt), fallMaxFrames = (int) std::lround (0.25 / dt);
+    for (size_t i = 0; i + 1 < spans.size();)
+    {
+        auto &a = spans[i], &b = spans[i + 1];
+        const auto ca = contour (a), cb = contour (b);
+        const bool scoop = b.pitchSplitIn && ca.ok && cb.ok && a.end - a.start < scoopMaxFrames
+                        && ca.last - ca.first >= 0.4f && ca.mid < cb.mid - 0.4f;
+        const bool endsPhrase = i + 2 >= spans.size() || ! spans[i + 2].pitchSplitIn;
+        const bool fall = b.pitchSplitIn && ca.ok && cb.ok && b.end - b.start < fallMaxFrames && endsPhrase
+                       && cb.first - cb.last >= 0.4f && cb.mid < ca.mid - 0.4f;
+        // A glide can be cut into several pieces; after a merge, look at the previous pair again.
+        if (scoop) { b.start = a.start; b.pitchSplitIn = a.pitchSplitIn; spans.erase (spans.begin() + (long) i); if (i > 0) --i; }
+        else if (fall) { a.end = b.end; spans.erase (spans.begin() + (long) i + 1); if (i > 0) --i; }
+        else ++i;
+    }
+
     // Take-relative loudness for velocity.
     std::vector<float> levels;
     for (auto& f : frames) levels.push_back (f.rmsDb);
     const float top = percentile (levels, 0.95);
 
     std::vector<Note> notes;
-    for (auto [a, b] : spans)
+    for (const auto& sp : spans)
     {
+        const int a = sp.start, b = sp.end;
         if (b - a < minFrames) continue;
 
         std::vector<float> pitches;
