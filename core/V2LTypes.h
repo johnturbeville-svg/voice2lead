@@ -66,5 +66,6 @@ struct Note
     int velocity;
     bool lowConfidence;
     Articulation articulation = Articulation::NonVibrato;
+    float centsOff = 0; // sung pitch minus midiPitch, in cents (median over the note)
 };
 } // namespace v2l

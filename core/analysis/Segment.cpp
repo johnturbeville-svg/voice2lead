@@ -178,7 +178,9 @@ std::vector<Note> segmentNotes (const std::vector<PitchFrame>& frames, const std
         note.endSample = (b >= n - bridgeFrames) ? takeLength
                                                  : (int64_t) std::llround (frames[(size_t) b].timeSec * originalRate);
         note.endSample = std::min (note.endSample, takeLength);
-        note.midiPitch = (int) std::lround (median (pitches));
+        const float sung = median (pitches);
+        note.midiPitch = (int) std::lround (sung);
+        note.centsOff = 100.0f * (sung - (float) note.midiPitch);
         note.confidence = (float) (confSum / (double) pitches.size());
         note.lowConfidence = note.confidence < 0.75f || (double) pitches.size() / (double) (b - a) < 0.7;
         const float norm = std::clamp ((attack - (top - 30.0f)) / 30.0f, 0.0f, 1.0f);
