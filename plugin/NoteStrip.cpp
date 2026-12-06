@@ -1,10 +1,10 @@
 #include "NoteStrip.h"
 
-void NoteStrip::setData (const v2l::Take& take, const v2l::AnalysisResult& result)
+void NoteStrip::setData (const v2l::Take& take, const std::vector<v2l::Note>& notesToShow)
 {
     audio = take.audio;
     sampleRate = take.sampleRate;
-    notes = result.notes;
+    notes = notesToShow;
     buildPeaks();
     repaint();
 }
@@ -80,6 +80,8 @@ void NoteStrip::paint (juce::Graphics& g)
             g.drawRoundedRectangle (r, 3.0f, 2.5f);
         }
         g.setColour (juce::Colours::black);
-        g.drawText (juce::MidiMessage::getMidiNoteName (n.midiPitch, true, true, 4), r.reduced (3.0f, 0.0f), juce::Justification::centredLeft, false);
+        juce::String label = juce::MidiMessage::getMidiNoteName (n.midiPitch, true, true, 4);
+        if (const juce::String tag = v2l::articulationTag (n.articulation); tag.isNotEmpty()) label << " " << tag;
+        g.drawText (label, r.reduced (3.0f, 0.0f), juce::Justification::centredLeft, false);
     }
 }

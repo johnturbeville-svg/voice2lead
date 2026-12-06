@@ -8,7 +8,7 @@
 class NoteStrip : public juce::Component
 {
 public:
-    void setData (const v2l::Take& take, const v2l::AnalysisResult& result);
+    void setData (const v2l::Take& take, const std::vector<v2l::Note>& notesToShow);
     void paint (juce::Graphics&) override;
     void resized() override { buildPeaks(); }
 

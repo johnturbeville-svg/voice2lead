@@ -41,7 +41,6 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     }
     sensitivityAttach = std::make_unique<Attach::SliderAttachment> (proc.params, "sensitivity", sensitivity);
     offsetAttach = std::make_unique<Attach::SliderAttachment> (proc.params, "captureOffsetMs", offset);
-    sensitivity.onDragEnd = [this] { proc.reanalyzeNotes(); };
     sensitivity.setTooltip ("Higher splits the take into more, shorter notes");
     offset.setTooltip ("If you sing live and the clip lands late, raise this until it lines up");
 
@@ -57,16 +56,36 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     status.setColour (juce::Label::backgroundColourId, panel);
     status.setColour (juce::Label::textColourId, juce::Colours::white);
 
+    // Snap to key: the processor re-runs the analysis whenever Key or Snap changes.
+    for (auto [box, label, id] : { std::tuple { &keyBox, &keyLabel, "snapRoot" }, std::tuple { &snapBox, &snapLabel, "snapType" } })
+    {
+        addAndMakeVisible (box);
+        addAndMakeVisible (label);
+        label->setFont (labelFont (16.0f));
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.params.getParameter (id)))
+            box->addItemList (choice->choices, 1);
+    }
+    keyAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "snapRoot", keyBox);
+    snapAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "snapType", snapBox);
+    snapBox.setTooltip ("Pull every note onto a scale or onto a chord's tones (Off = exactly what you sang)");
+
+    addAndMakeVisible (notesOnlyButton);
+    notesOnlyAttach = std::make_unique<Attach::ButtonAttachment> (proc.params, "notesOnly", notesOnlyButton);
+    notesOnlyButton.setTooltip ("Drag plain notes only: no keyswitches, dynamics or bends");
+    addAndMakeVisible (profileButton);
+    profileButton.setTooltip ("Show the keyswitch profile file (edit it to match your Session Horns Pro keyswitches)");
+    profileButton.onClick = [] { Voice2LeadProcessor::getProfileFile().revealToUser(); };
+
     addAndMakeVisible (noteStrip);
     addAndMakeVisible (dragHandle);
-    dragHandle.makeMidi = [this] { return v2l::buildMidi (proc.getResult().notes, proc.getTake()); };
+    dragHandle.makeMidi = [this] { return proc.makeClip(); };
 
     proc.onAnalysisDone = [this] { refreshFromResult(); };
     refreshFromResult();
 
     setResizable (true, true);
-    setResizeLimits (640, 300, 1600, 900);
-    setSize (760, 340);
+    setResizeLimits (860, 300, 1800, 900);
+    setSize (900, 360);
     startTimerHz (30);
 }
 
@@ -77,8 +96,8 @@ Voice2LeadEditor::~Voice2LeadEditor()
 
 void Voice2LeadEditor::refreshFromResult()
 {
-    noteStrip.setData (proc.getTake(), proc.getResult());
-    const bool hasNotes = ! proc.getResult().notes.empty();
+    noteStrip.setData (proc.getTake(), proc.getPerformance().notes);
+    const bool hasNotes = ! proc.getPerformance().notes.empty();
     dragHandle.setEnabled (hasNotes);
     saveButton.setEnabled (hasNotes);
     dragHandle.repaint();
@@ -113,7 +132,7 @@ void Voice2LeadEditor::chooseFileToSave()
                               auto f = fc.getResult();
                               if (f == juce::File()) return;
                               if (! f.hasFileExtension ("mid")) f = f.withFileExtension ("mid");
-                              if (! v2l::writeMidiFile (v2l::buildMidi (proc.getResult().notes, proc.getTake()), f))
+                              if (! v2l::writeMidiFile (proc.makeClip(), f))
                                   juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't save",
                                                                           "Voice2Lead couldn't write " + f.getFullPathName());
                           });
@@ -159,6 +178,20 @@ void Voice2LeadEditor::resized()
         s->setBounds (col);
     }
     meterArea = controls.removeFromLeft (22).withTrimmedLeft (4).reduced (0, 4);
+    controls.removeFromLeft (14);
+
+    auto keyCol = controls.removeFromLeft (190);
+    for (auto [box, label] : { std::pair { &keyBox, &keyLabel }, std::pair { &snapBox, &snapLabel } })
+    {
+        auto row = keyCol.removeFromTop (40).reduced (0, 3);
+        label->setBounds (row.removeFromLeft (50));
+        box->setBounds (row);
+    }
+    controls.removeFromLeft (14);
+
+    auto lastCol = controls.removeFromLeft (130);
+    notesOnlyButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
+    profileButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
 
     auto bottom = r.removeFromBottom (40);
     saveButton.setBounds (bottom.removeFromRight (130).reduced (2));

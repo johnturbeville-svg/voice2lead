@@ -5,6 +5,13 @@ namespace
 {
 constexpr double maxTakeSeconds = 60.0;
 
+juce::StringArray snapNames()
+{
+    juce::StringArray names;
+    for (int i = 0; i < (int) v2l::SnapType::Count; ++i) names.add (v2l::snapTypeName ((v2l::SnapType) i));
+    return names;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     using namespace juce;
@@ -14,7 +21,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
              std::make_unique<AudioParameterFloat> (ParameterID { "sensitivity", 1 }, "Sensitivity",
                                                     NormalisableRange<float> (0.0f, 1.0f, 0.01f), 0.5f),
              std::make_unique<AudioParameterChoice> (ParameterID { "inputChannel", 1 }, "Input",
-                                                     StringArray { "Mix", "Left", "Right" }, 0) };
+                                                     StringArray { "Mix", "Left", "Right" }, 0),
+             std::make_unique<AudioParameterBool> (ParameterID { "notesOnly", 1 }, "Notes only", false),
+             std::make_unique<AudioParameterChoice> (ParameterID { "snapRoot", 1 }, "Key",
+                                                     StringArray { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }, 0),
+             std::make_unique<AudioParameterChoice> (ParameterID { "snapType", 1 }, "Snap", snapNames(), 0) };
 }
 } // namespace
 
@@ -24,10 +35,47 @@ Voice2LeadProcessor::Voice2LeadProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       params (*this, nullptr, "Params", makeLayout())
 {
+    loadProfile();
+    for (auto* id : { "sensitivity", "snapRoot", "snapType" }) params.addParameterListener (id, this);
+}
+
+juce::File Voice2LeadProcessor::getProfileFile()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+        .getChildFile ("VR.FX").getChildFile ("Voice2Lead").getChildFile ("SoloTenorSax.json");
+}
+
+void Voice2LeadProcessor::loadProfile()
+{
+    profile = v2l::soloTenorDefault();
+    const auto file = getProfileFile();
+    if (! file.existsAsFile())
+    {
+        file.getParentDirectory().createDirectory();
+        file.replaceWithText (v2l::profileToJson (profile)); // so John can edit the keyswitches
+        return;
+    }
+    if (! v2l::profileFromJson (file.loadFileAsString(), profile))
+        profileNotice = "Profile file unreadable: using defaults.";
+}
+
+void Voice2LeadProcessor::parameterChanged (const juce::String&, float)
+{
+    // Can arrive on any thread: hand over to the message thread.
+    reanalyseRequested = true;
+    triggerAsyncUpdate();
+}
+
+juce::MidiFile Voice2LeadProcessor::makeClip() const
+{
+    v2l::ExportOptions o;
+    o.notesOnly = params.getRawParameterValue ("notesOnly")->load() > 0.5f;
+    return v2l::buildMidi (performance, take, profile, o);
 }
 
 Voice2LeadProcessor::~Voice2LeadProcessor()
 {
+    for (auto* id : { "sensitivity", "snapRoot", "snapType" }) params.removeParameterListener (id, this);
     pool.removeAllJobs (true, 30000); // the worker writes into this object; let it finish first
     cancelPendingUpdate();
 }
@@ -146,7 +194,9 @@ void Voice2LeadProcessor::handleAsyncUpdate()
         startAnalysis (std::move (t));
     }
 
-    std::optional<v2l::AnalysisResult> done;
+    if (reanalyseRequested.exchange (false)) reanalyzeNotes();
+
+    std::optional<Finished> done;
     {
         const juce::ScopedLock sl (dataLock);
         if (finished && finishedGeneration == generation) done = std::move (finished);
@@ -164,6 +214,8 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t)
     }
 
     const float sensitivity = params.getRawParameterValue ("sensitivity")->load();
+    const int root = (int) params.getRawParameterValue ("snapRoot")->load();
+    const auto snap = (v2l::SnapType) (int) params.getRawParameterValue ("snapType")->load();
     const int gen = ++generation;
     analyzing = true;
     {
@@ -171,31 +223,36 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t)
         take = t;
     }
 
-    pool.addJob ([this, t = std::move (t), sensitivity, gen]
+    pool.addJob ([this, t = std::move (t), sensitivity, root, snap, gen, prof = profile]
     {
-        auto r = v2l::analyzeTake (t, sensitivity);
+        Finished f;
+        f.result = v2l::analyzeTake (t, sensitivity);
+        f.performance = v2l::mapPerformance (f.result.notes, f.result.frames, t, prof);
+        v2l::snapNotes (f.performance.notes, root, snap); // after mapping: gestures and bends stay relative to the sung pitch
         {
             const juce::ScopedLock sl (dataLock);
-            finished = std::move (r);
+            finished = std::move (f);
             finishedGeneration = gen;
         }
         triggerAsyncUpdate();
     });
 }
 
-void Voice2LeadProcessor::applyResult (v2l::AnalysisResult r)
+void Voice2LeadProcessor::applyResult (Finished f)
 {
     int flagged = 0;
-    for (auto& n : r.notes) flagged += n.lowConfidence ? 1 : 0;
+    for (auto& n : f.performance.notes) flagged += n.lowConfidence ? 1 : 0;
     {
         const juce::ScopedLock sl (dataLock);
-        result = std::move (r);
+        result = std::move (f.result);
+        performance = std::move (f.performance);
     }
     analyzing = false;
     const auto count = (int) result.notes.size();
     lastStatus = count == 0 ? juce::String ("No pitch found: try singing closer to the mic")
                             : juce::String (count) + (count == 1 ? " note" : " notes")
-                                  + (flagged > 0 ? " (" + juce::String (flagged) + " to check)" : juce::String());
+                                  + (flagged > 0 ? " (" + juce::String (flagged) + " to check)" : juce::String())
+                                  + (profile.confirmed ? juce::String() : juce::String (" | keyswitches not confirmed yet"));
     if (onAnalysisDone) onAnalysisDone();
 }
 
@@ -240,6 +297,7 @@ juce::String Voice2LeadProcessor::getStatus() const
     else if (lastStatus.isNotEmpty()) s = notice.isNotEmpty() ? notice + " " + lastStatus : lastStatus;
     else s = isStandalone() ? "Press Record and sing, or Load a WAV"
                             : "Arm, press play in FL and sing";
+    if (profileNotice.isNotEmpty()) s = profileNotice + " " + s;
     if (clipping) s << "  |  Input is clipping: turn the mic gain down";
     return s;
 }

@@ -1,6 +1,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
 #include "Synth.h"
+#include "mapping/Snap.h"
 
 namespace
 {
@@ -37,13 +38,21 @@ struct Rig
     void setArmed (bool on) { proc.params.getParameter ("armed")->setValueNotifyingHost (on ? 1.0f : 0.0f); }
     bool armed() { return proc.params.getRawParameterValue ("armed")->load() > 0.5f; }
 
+    double hz = 220.0;
+
+    void setParam (const char* id, float plainValue)
+    {
+        auto* prm = proc.params.getParameter (id);
+        prm->setValueNotifyingHost (prm->convertTo0to1 (plainValue));
+    }
+
     void block (float amp = 0.5f)
     {
         juce::AudioBuffer<float> buf (2, 512);
         for (int i = 0; i < 512; ++i)
         {
             const float s = amp * (float) std::sin (phase);
-            phase += synth::twoPi * 220.0 / 48000.0;
+            phase += synth::twoPi * hz / 48000.0;
             buf.setSample (0, i, s);
             buf.setSample (1, i, s);
         }
@@ -140,4 +149,73 @@ struct ProcessorTest : juce::UnitTest
     }
 };
 
+struct ClipTest : juce::UnitTest
+{
+    ClipTest() : juce::UnitTest ("Clip", "v2l-plugin") {}
+
+    static std::vector<juce::MidiMessage> events (const juce::MidiFile& f)
+    {
+        std::vector<juce::MidiMessage> out;
+        for (int t = 0; t < f.getNumTracks(); ++t)
+            for (auto* e : *f.getTrack (t)) out.push_back (e->message);
+        return out;
+    }
+
+    void runTest() override
+    {
+        beginTest ("profileWrittenWhenMissing");
+        {
+            Rig rig;
+            expect (rig.proc.getProfileFile().existsAsFile(), rig.proc.getProfileFile().getFullPathName());
+        }
+
+        beginTest ("clipCarriesKeyswitches");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            const int ks = rig.proc.getProfile().keyswitch[(size_t) rig.proc.getPerformance().notes.at (0).articulation];
+            bool sawKs = false, sawCc = false;
+            for (auto& m : events (rig.proc.makeClip()))
+            {
+                sawKs = sawKs || (m.isNoteOn() && m.getNoteNumber() == ks);
+                sawCc = sawCc || m.isControllerOfType (rig.proc.getProfile().dynamicsCC);
+            }
+            expect (sawKs, "keyswitch " + juce::String (ks));
+            expect (sawCc, "dynamics");
+        }
+
+        beginTest ("notesOnlyParameterStripsExtras");
+        {
+            Rig rig;
+            rig.setParam ("notesOnly", 1.0f);
+            rig.recordTake (100);
+            rig.settle();
+            int notes = 0;
+            for (auto& m : events (rig.proc.makeClip()))
+            {
+                expect (! m.isController() && ! m.isPitchWheel());
+                notes += m.isNoteOn() ? 1 : 0;
+            }
+            expectEquals (notes, 1);
+        }
+
+        beginTest ("snapAppliesToClip");
+        {
+            Rig rig;
+            rig.hz = 440.0 * std::pow (2.0, (61.4 - 69.0) / 12.0); // C#4, 40 cents sharp
+            rig.setParam ("snapRoot", 0.0f);                      // C
+            rig.setParam ("snapType", (float) v2l::SnapType::Major);
+            rig.recordTake (100);
+            rig.settle();
+            expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].midiPitch == 62, "snapped to D");
+
+            rig.setParam ("snapType", (float) v2l::SnapType::Off); // changing the menu re-runs the analysis
+            rig.settle();
+            expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].midiPitch == 61, "back to C#");
+        }
+    }
+};
+
 static ProcessorTest processorTest;
+static ClipTest clipTest;

@@ -26,6 +26,10 @@ private:
     juce::TextButton recordButton { "Record" };
     juce::TextButton loadButton { "Load..." };
     juce::TextButton saveButton { "Save .mid..." };
+    juce::TextButton profileButton { "Profile..." };
+    juce::ToggleButton notesOnlyButton { "Notes only" };
+    juce::ComboBox keyBox, snapBox;
+    juce::Label keyLabel { {}, "Key" }, snapLabel { {}, "Snap" };
     juce::Slider sensitivity { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::Slider offset { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::Label sensitivityLabel { {}, "Sensitivity" }, offsetLabel { {}, "Offset ms" };
@@ -33,7 +37,8 @@ private:
     NoteStrip noteStrip;
     MidiDragHandle dragHandle;
 
-    std::unique_ptr<Attach::ButtonAttachment> armAttach;
+    std::unique_ptr<Attach::ButtonAttachment> armAttach, notesOnlyAttach;
+    std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach;
     std::unique_ptr<Attach::SliderAttachment> sensitivityAttach, offsetAttach;
     std::unique_ptr<juce::FileChooser> chooser;
 
