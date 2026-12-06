@@ -124,6 +124,132 @@ struct MidiTest : juce::UnitTest
             tmp.deleteFile();
         }
 
+        //== Performance clips ==========================================================================
+        const auto prof = v2l::soloTenorDefault();
+        auto perfOf = [] (std::vector<v2l::Note> ns, std::vector<v2l::Articulation> arts)
+        {
+            v2l::Performance p;
+            for (size_t i = 0; i < ns.size(); ++i) { ns[i].articulation = arts[i]; ns[i].id = (int) i; }
+            p.notes = ns;
+            p.gestures.resize (ns.size());
+            return p;
+        };
+        auto all = [&] (const juce::MidiFile& f)
+        {
+            std::vector<juce::MidiMessage> out;
+            for (int t = 0; t < f.getNumTracks(); ++t)
+                for (auto& m : events (f, t)) out.push_back (m);
+            std::stable_sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.getTimeStamp() < b.getTimeStamp(); });
+            return out;
+        };
+        auto isKs = [] (const juce::MidiMessage& m) { return m.isNoteOn() && m.getNoteNumber() < 24; };
+        auto countKs = [&] (const juce::MidiFile& f) { int n = 0; for (auto& m : all (f)) n += isKs (m) ? 1 : 0; return n; };
+        using A = v2l::Articulation;
+
+        beginTest ("keyswitchBeforeNote");
+        {
+            auto ev = all (v2l::buildMidi (perfOf ({ note (1.0, 0.5, 60) }, { A::Vibrato }), takeAt (120), prof));
+            int ksOn = -1, ksOff = -1, on = -1;
+            for (auto& m : ev)
+            {
+                if (isKs (m)) { expectEquals (m.getNoteNumber(), 13); expectEquals ((int) m.getVelocity(), 100); ksOn = (int) m.getTimeStamp(); }
+                else if (m.isNoteOff() && m.getNoteNumber() < 24) ksOff = (int) m.getTimeStamp();
+                else if (m.isNoteOn()) on = (int) m.getTimeStamp();
+            }
+            expectEquals (on, 1920);
+            expectEquals (ksOn, 1920 - 38);
+            expect (ksOff >= ksOn && ksOff < on, "KS off " + juce::String (ksOff));
+        }
+
+        beginTest ("latchingSendsOncePerPhrase");
+        {
+            expectEquals (countKs (v2l::buildMidi (perfOf ({ note (0.1, 0.2, 60), note (0.35, 0.2, 62), note (0.6, 0.2, 64) }, { A::NonVibrato, A::NonVibrato, A::NonVibrato }), takeAt (120), prof)), 1);
+            expectEquals (countKs (v2l::buildMidi (perfOf ({ note (0.1, 0.2, 60), note (0.35, 0.2, 62), note (1.0, 0.2, 64) }, { A::NonVibrato, A::NonVibrato, A::NonVibrato }), takeAt (120), prof)), 2);
+            expectEquals (countKs (v2l::buildMidi (perfOf ({ note (0.1, 0.2, 60), note (0.35, 0.2, 62) }, { A::NonVibrato, A::Staccato }), takeAt (120), prof)), 2);
+        }
+
+        beginTest ("momentaryEveryNote");
+        {
+            auto q = prof;
+            q.latching = false;
+            expectEquals (countKs (v2l::buildMidi (perfOf ({ note (0.1, 0.2, 60), note (0.35, 0.2, 62), note (0.6, 0.2, 64) }, { A::NonVibrato, A::NonVibrato, A::NonVibrato }), takeAt (120), q)), 3);
+        }
+
+        beginTest ("keyswitchAtClipStartClamped");
+        {
+            auto ev = all (v2l::buildMidi (perfOf ({ note (0.0, 0.3, 60) }, { A::Staccato }), takeAt (120), prof));
+            int ksIndex = -1, noteIndex = -1;
+            for (int i = 0; i < (int) ev.size(); ++i)
+            {
+                if (isKs (ev[(size_t) i])) { ksIndex = i; expectEquals ((int) ev[(size_t) i].getTimeStamp(), 0); }
+                else if (ev[(size_t) i].isNoteOn() && noteIndex < 0) noteIndex = i;
+            }
+            expect (ksIndex >= 0 && ksIndex < noteIndex, "KS first");
+        }
+
+        beginTest ("unavailableKeyswitchNotSent");
+        {
+            auto q = prof;
+            q.keyswitch[(size_t) A::NonVibrato] = -1;
+            expectEquals (countKs (v2l::buildMidi (perfOf ({ note (0.1, 0.2, 60) }, { A::NonVibrato }), takeAt (120), q)), 0);
+        }
+
+        beginTest ("dynamicsWrittenAsCC11");
+        {
+            auto p = perfOf ({ note (0.1, 0.5, 60) }, { A::NonVibrato });
+            p.dynamics = { { 4800, 90 }, { 14400, 110 } };
+            auto ev = all (v2l::buildMidi (p, takeAt (120), prof));
+            int firstCc = -1, firstOn = -1, ccCount = 0;
+            for (auto& m : ev)
+            {
+                if (m.isControllerOfType (11)) { ++ccCount; expectEquals (m.getChannel(), 1); if (firstCc < 0) firstCc = (int) m.getTimeStamp(); }
+                if (m.isNoteOn() && m.getNoteNumber() >= 24 && firstOn < 0) firstOn = (int) m.getTimeStamp();
+            }
+            expect (ccCount >= 2);
+            expect (firstCc >= 0 && firstCc <= firstOn);
+        }
+
+        beginTest ("bendResetBeforeEachNote");
+        {
+            auto p = perfOf ({ note (0.1, 0.3, 60), note (0.4, 0.3, 62) }, { A::NonVibrato, A::NonVibrato });
+            p.bend = { { 4800, -3000 }, { 9600, -1000 }, { 18000, -2000 } }; // left non-zero going into note 2
+            auto ev = all (v2l::buildMidi (p, takeAt (120), prof));
+            int lastBend = 8192, lastBendOverall = -1;
+            for (auto& m : ev)
+            {
+                if (m.isPitchWheel()) { lastBend = m.getPitchWheelValue(); lastBendOverall = lastBend; }
+                if (m.isNoteOn() && m.getNoteNumber() >= 24) expectEquals (lastBend, 8192, "centre before note-on");
+            }
+            expectEquals (lastBendOverall, 8192, "ends centred");
+        }
+
+        beginTest ("slurOverlap");
+        {
+            auto p = perfOf ({ note (0.1, 0.3, 60), note (0.4, 0.3, 62) }, { A::NonVibrato, A::NonVibrato });
+            p.gestures[1].slurredIn = true;
+            int off60 = -1, on62 = -1;
+            for (auto& m : all (v2l::buildMidi (p, takeAt (120), prof)))
+            {
+                if (m.isNoteOff() && m.getNoteNumber() == 60) off60 = (int) m.getTimeStamp();
+                if (m.isNoteOn() && m.getNoteNumber() == 62) on62 = (int) m.getTimeStamp();
+            }
+            expectEquals (off60, on62 + 19);
+        }
+
+        beginTest ("notesOnlyStillPlain");
+        {
+            auto p = perfOf ({ note (0.1, 0.3, 60) }, { A::Vibrato });
+            p.dynamics = { { 4800, 90 } };
+            p.bend = { { 4800, -3000 } };
+            v2l::ExportOptions o;
+            o.notesOnly = true;
+            for (auto& m : all (v2l::buildMidi (p, takeAt (120), prof, o)))
+            {
+                expect (! m.isController() && ! m.isPitchWheel());
+                expect (! isKs (m));
+            }
+        }
+
         beginTest ("writeFailsForBadPath");
         expect (! v2l::writeMidiFile (v2l::buildMidi ({}, takeAt (120)), juce::File ("/nonexistent-dir/x/y.mid")));
     }

@@ -4,33 +4,110 @@
 
 namespace v2l
 {
+namespace
+{
+/** Sample → tick conversion shared by both clip builders. */
+struct Timing
+{
+    double bpm, barOffset, ppq, rate;
+    int num, den;
+
+    Timing (const Take& take, int ppqIn)
+        : bpm (take.pos.valid && take.pos.bpm > 0 ? take.pos.bpm : 120.0),
+          // Tick 0 is the start of the bar recording began in, so dropping the clip on that bar lines it up.
+          barOffset (take.pos.valid ? std::max (0.0, take.pos.ppqAtStart - take.pos.barStartPpq) * ppqIn : 0.0),
+          ppq (ppqIn), rate (take.sampleRate),
+          num (take.pos.valid ? take.pos.tsNum : 4), den (take.pos.valid ? take.pos.tsDen : 4) {}
+
+    double ticks (int64_t sample) const { return std::round (barOffset + (double) sample / rate * bpm / 60.0 * ppq); }
+    double ticksForMs (double ms) const { return std::round (ms / 1000.0 * bpm / 60.0 * ppq); }
+
+    juce::MidiMessageSequence meta() const
+    {
+        juce::MidiMessageSequence m;
+        m.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::lround (60'000'000.0 / bpm)), 0);
+        m.addEvent (juce::MidiMessage::timeSignatureMetaEvent (num, den), 0);
+        return m;
+    }
+};
+
+juce::MidiFile assemble (const Timing& t, juce::MidiMessageSequence& track, int ppq)
+{
+    track.sort();
+    track.updateMatchedPairs();
+    juce::MidiFile f;
+    f.setTicksPerQuarterNote (ppq);
+    f.addTrack (t.meta());
+    f.addTrack (track);
+    return f;
+}
+
+juce::uint8 vel (int v) { return (juce::uint8) juce::jlimit (1, 127, v); }
+} // namespace
+
 juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, const ExportOptions& o)
 {
-    const double bpm = take.pos.valid && take.pos.bpm > 0 ? take.pos.bpm : 120.0;
-    const int num = take.pos.valid ? take.pos.tsNum : 4;
-    const int den = take.pos.valid ? take.pos.tsDen : 4;
-    // Tick 0 is the start of the bar recording began in, so dropping the clip on that bar lines it up.
-    const double barOffset = take.pos.valid ? std::max (0.0, take.pos.ppqAtStart - take.pos.barStartPpq) * o.ppq : 0.0;
-    auto ticks = [&] (int64_t sample) { return std::round (barOffset + (double) sample / take.sampleRate * bpm / 60.0 * o.ppq); };
-
-    juce::MidiMessageSequence meta;
-    meta.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::lround (60'000'000.0 / bpm)), 0);
-    meta.addEvent (juce::MidiMessage::timeSignatureMetaEvent (num, den), 0);
-
+    const Timing t (take, o.ppq);
     juce::MidiMessageSequence track;
     for (const auto& n : notes)
     {
-        track.addEvent (juce::MidiMessage::noteOn (o.channel, n.midiPitch, (juce::uint8) juce::jlimit (1, 127, n.velocity)), ticks (n.startSample));
-        track.addEvent (juce::MidiMessage::noteOff (o.channel, n.midiPitch), ticks (n.endSample));
+        track.addEvent (juce::MidiMessage::noteOn (o.channel, n.midiPitch, vel (n.velocity)), t.ticks (n.startSample));
+        track.addEvent (juce::MidiMessage::noteOff (o.channel, n.midiPitch), t.ticks (n.endSample));
     }
-    track.sort();
-    track.updateMatchedPairs();
+    return assemble (t, track, o.ppq);
+}
 
-    juce::MidiFile f;
-    f.setTicksPerQuarterNote (o.ppq);
-    f.addTrack (meta);
-    f.addTrack (track);
-    return f;
+juce::MidiFile buildMidi (const Performance& perf, const Take& take, const InstrumentProfile& p, const ExportOptions& o)
+{
+    if (o.notesOnly) return buildMidi (perf.notes, take, o);
+
+    const Timing t (take, o.ppq);
+    const int ch = o.channel;
+    const double lead = std::max (1.0, t.ticksForMs (p.keyswitchLeadMs));
+    const double overlap = t.ticksForMs (10.0);
+    const auto centre = juce::MidiMessage::pitchWheel (ch, 8192);
+    const auto phraseGap = (int64_t) (0.3 * take.sampleRate);
+
+    juce::MidiMessageSequence track;
+    // Start state: dynamics at the first curve value, bend centred.
+    track.addEvent (juce::MidiMessage::controllerEvent (ch, p.dynamicsCC, perf.dynamics.empty() ? 100 : perf.dynamics.front().value), 0);
+    track.addEvent (centre, 0);
+
+    double lastTick = 0;
+    auto prevArt = Articulation::Count;
+    for (size_t i = 0; i < perf.notes.size(); ++i)
+    {
+        const auto& n = perf.notes[i];
+        const double on = t.ticks (n.startSample);
+        const bool phraseStart = i == 0 || n.startSample - perf.notes[i - 1].endSample >= phraseGap;
+        const int ks = p.keyswitch[(size_t) n.articulation];
+
+        if (ks >= 0 && (! p.latching || phraseStart || n.articulation != prevArt))
+        {
+            const double ksOn = std::max (0.0, on - lead);
+            const double ksOff = on > 0 ? std::min (on - 1, ksOn + std::max (1.0, std::floor (lead / 2))) : 0.0;
+            track.addEvent (juce::MidiMessage::noteOn (ch, ks, (juce::uint8) 100), ksOn);
+            track.addEvent (juce::MidiMessage::noteOff (ch, ks), ksOff);
+        }
+        prevArt = n.articulation;
+
+        track.addEvent (centre, on); // never start a note bent
+        track.addEvent (juce::MidiMessage::noteOn (ch, n.midiPitch, vel (n.velocity)), on);
+
+        double off = t.ticks (n.endSample);
+        if (p.legatoOverlap && i + 1 < perf.notes.size() && i + 1 < perf.gestures.size() && perf.gestures[i + 1].slurredIn)
+            off = std::max (off, t.ticks (perf.notes[i + 1].startSample) + overlap); // slur: overlap into the next note
+        track.addEvent (juce::MidiMessage::noteOff (ch, n.midiPitch), off);
+        lastTick = std::max (lastTick, off);
+    }
+
+    for (auto& c : perf.dynamics)
+        track.addEvent (juce::MidiMessage::controllerEvent (ch, p.dynamicsCC, juce::jlimit (0, 127, c.value)), t.ticks (c.sample));
+    for (auto& b : perf.bend)
+        track.addEvent (juce::MidiMessage::pitchWheel (ch, juce::jlimit (0, 16383, b.value + 8192)), t.ticks (b.sample));
+    track.addEvent (centre, lastTick); // leave the instrument in tune
+
+    return assemble (t, track, o.ppq);
 }
 
 bool writeMidiFile (const juce::MidiFile& f, const juce::File& dest)
