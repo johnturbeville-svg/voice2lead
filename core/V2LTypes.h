@@ -10,6 +10,7 @@ struct HostPosition
 {
     bool valid = false;
     double ppqAtStart = 0;
+    double barStartPpq = 0; // start of the bar the take began in, so the clip can be dropped on that bar
     double bpm = 120;
     int tsNum = 4, tsDen = 4;
 };

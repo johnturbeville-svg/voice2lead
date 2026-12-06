@@ -13,7 +13,8 @@ struct ExportOptions
     bool notesOnly = true;
 };
 
-/** Format-1 MIDI file: track 0 = tempo + time signature, track 1 = notes. Tick 0 = capture start.
+/** Format-1 MIDI file: track 0 = tempo + time signature, track 1 = notes. Tick 0 = the start of the bar
+    the capture began in (capture start itself when there is no host position).
     Without a valid host position the file uses 120 BPM, 4/4. */
 juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, const ExportOptions& o = {});
 

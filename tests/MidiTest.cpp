@@ -51,6 +51,15 @@ struct MidiTest : juce::UnitTest
             expect (! ev.empty() && (int) ev[0].getTimeStamp() == 1440);
         }
 
+        beginTest ("clipStartsAtTheBarRecordingBeganIn");
+        {
+            auto t = takeAt (120);
+            t.pos.ppqAtStart = 5.0;  // recording started on beat 2 of the bar starting at quarter 4
+            t.pos.barStartPpq = 4.0;
+            auto ev = events (v2l::buildMidi ({ note (0.0, 0.25, 60) }, t), 1);
+            expect (! ev.empty() && (int) ev[0].getTimeStamp() == 960, "note-on at " + juce::String (ev.empty() ? -1 : (int) ev[0].getTimeStamp()));
+        }
+
         beginTest ("unknownTempoDefaults");
         {
             auto ev = events (v2l::buildMidi ({ note (0.5, 0.25, 60) }, takeAt (90, false)), 0);

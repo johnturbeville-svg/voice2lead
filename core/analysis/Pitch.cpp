@@ -64,8 +64,15 @@ std::vector<PitchFrame> trackPitch (const std::vector<float>& x, const PitchPara
                 break;
             }
         }
-        if (best < 0) // no dip under the threshold: fall back to the global minimum
-            best = (int) (std::min_element (d.begin() + minTau, d.begin() + maxTau + 1) - d.begin());
+        if (best < 0)
+        {
+            // No dip under the threshold: take the first local minimum close to the global one, so a
+            // breathy voice doesn't lock onto a multiple of the period (an octave or more too low).
+            const float globalMin = *std::min_element (d.begin() + minTau, d.begin() + maxTau + 1);
+            for (int tau = minTau; tau <= maxTau && best < 0; ++tau)
+                if (d[(size_t) tau] <= globalMin + 0.1f && d[(size_t) tau] <= d[(size_t) tau - 1] && d[(size_t) tau] <= d[(size_t) tau + 1])
+                    best = tau;
+        }
 
         const float dBest = d[(size_t) best];
         if (dBest > unvoicedAbove) continue;

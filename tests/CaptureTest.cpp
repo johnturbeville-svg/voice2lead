@@ -28,7 +28,7 @@ struct CaptureTest : juce::UnitTest
         {
             v2l::CaptureBuffer c;
             c.prepare (44100);
-            v2l::HostPosition pos { true, 16.0, 97.0, 3, 4 };
+            v2l::HostPosition pos { true, 16.0, 16.0, 97.0, 3, 4 };
             c.start (pos);
             float x[4] {};
             c.append (x, 4);

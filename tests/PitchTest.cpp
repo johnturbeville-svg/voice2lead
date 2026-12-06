@@ -44,6 +44,16 @@ struct PitchTest : juce::UnitTest
             expect (std::abs (synth::centsOff (s.medianHz, 110.0)) < 10.0, "median " + juce::String (s.medianHz));
         }
 
+        beginTest ("breathyVoiceNoSubharmonic");
+        {
+            // 220 Hz voice with white noise at about 7 dB SNR: the fallback must not pick 2T or 3T.
+            auto sig = synth::sine (220.0, 1.0, 16000, 0.5f);
+            auto nz = synth::noise (1.0, 16000, 0.38f);
+            for (size_t i = 0; i < sig.size(); ++i) sig[i] += nz[i];
+            for (auto& fr : v2l::trackPitch (sig))
+                if (fr.f0Hz > 0) expect (fr.f0Hz > 150.0f, "subharmonic " + juce::String (fr.f0Hz) + " Hz at " + juce::String (fr.timeSec));
+        }
+
         beginTest ("noiseIsUnvoiced");
         {
             auto s = summarise (v2l::trackPitch (synth::noise (0.5, 16000, 0.3f)));

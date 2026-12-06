@@ -28,15 +28,15 @@ Voice2LeadProcessor::Voice2LeadProcessor()
 
 Voice2LeadProcessor::~Voice2LeadProcessor()
 {
+    pool.removeAllJobs (true, 30000); // the worker writes into this object; let it finish first
     cancelPendingUpdate();
-    pool.removeAllJobs (true, 10000);
 }
 
 void Voice2LeadProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    if (! capture.isCapturing())
-        capture.prepare (sampleRate, maxTakeSeconds);
     mono.assign ((size_t) juce::jmax (samplesPerBlock, 512), 0.0f);
+    if (capture.isCapturing()) finishCapture(); // re-prepared mid-take (e.g. rate change): keep what we have
+    if (! takePending) capture.prepare (sampleRate, maxTakeSeconds); // otherwise handleAsyncUpdate re-prepares
 }
 
 bool Voice2LeadProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -77,6 +77,7 @@ void Voice2LeadProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                     ppq = *q;
                     pos.valid = true;
                     pos.ppqAtStart = ppq;
+                    pos.barStartPpq = p->getPpqPositionOfLastBarStart().orFallback (ppq);
                 }
                 if (auto b = p->getBpm()) pos.bpm = *b;
                 if (auto ts = p->getTimeSignature()) { pos.tsNum = ts->numerator; pos.tsDen = ts->denominator; }
@@ -100,6 +101,7 @@ void Voice2LeadProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     if (! capture.isCapturing())
     {
         if (takePending) return; // previous take not collected yet
+        clipping = false;
         capture.start (pos);
     }
 
@@ -130,18 +132,30 @@ void Voice2LeadProcessor::finishCapture()
 
 void Voice2LeadProcessor::handleAsyncUpdate()
 {
-    if (! takePending) return;
-    const auto rate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
-    const int trim = (int) std::lround (params.getRawParameterValue ("captureOffsetMs")->load() * rate / 1000.0);
-    auto t = capture.takeSnapshot (trim);
-    const bool wasFull = capture.overflowed();
-    takePending = false;
-    if (isStandalone()) manualRecord = false;
-    startAnalysis (std::move (t), true);
-    if (wasFull) lastStatus = "Take full (60 s): recording stopped. " + lastStatus;
+    if (takePending)
+    {
+        const auto takeRate = capture.getSampleRate();
+        const int trim = (int) std::lround (params.getRawParameterValue ("captureOffsetMs")->load() * takeRate / 1000.0);
+        auto t = capture.takeSnapshot (trim);
+        notice = capture.overflowed() ? "Take full (60 s): recording stopped." : "";
+        if (getSampleRate() > 0 && std::abs (getSampleRate() - takeRate) > 0.5)
+            capture.prepare (getSampleRate(), maxTakeSeconds); // safe: the audio thread won't start while pending
+        if (isStandalone()) manualRecord = false;
+        else params.getParameter ("armed")->setValueNotifyingHost (0.0f); // so playback can't overwrite this take
+        takePending = false;
+        startAnalysis (std::move (t));
+    }
+
+    std::optional<v2l::AnalysisResult> done;
+    {
+        const juce::ScopedLock sl (dataLock);
+        if (finished && finishedGeneration == generation) done = std::move (finished);
+        finished.reset();
+    }
+    if (done) applyResult (std::move (*done));
 }
 
-void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool fullReanalysis)
+void Voice2LeadProcessor::startAnalysis (v2l::Take t)
 {
     if (t.audio.size() < (size_t) (0.05 * t.sampleRate))
     {
@@ -152,34 +166,25 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool fullReanalysis)
     const float sensitivity = params.getRawParameterValue ("sensitivity")->load();
     const int gen = ++generation;
     analyzing = true;
-    v2l::AnalysisResult previous;
     {
         const juce::ScopedLock sl (dataLock);
         take = t;
-        previous = result;
     }
 
-    pool.addJob ([weak = juce::WeakReference<Voice2LeadProcessor> (this), t = std::move (t), previous = std::move (previous),
-                  fullReanalysis, sensitivity, gen]() mutable
+    pool.addJob ([this, t = std::move (t), sensitivity, gen]
     {
-        v2l::AnalysisResult r;
-        if (fullReanalysis)
-            r = v2l::analyzeTake (t, sensitivity);
-        else
+        auto r = v2l::analyzeTake (t, sensitivity);
         {
-            r = std::move (previous);
-            r.notes = v2l::resegment (r, t, sensitivity);
+            const juce::ScopedLock sl (dataLock);
+            finished = std::move (r);
+            finishedGeneration = gen;
         }
-        juce::MessageManager::callAsync ([weak, gen, r = std::move (r)]() mutable
-        {
-            if (auto* p = weak.get()) p->applyResult (gen, std::move (r));
-        });
+        triggerAsyncUpdate();
     });
 }
 
-void Voice2LeadProcessor::applyResult (int gen, v2l::AnalysisResult r)
+void Voice2LeadProcessor::applyResult (v2l::AnalysisResult r)
 {
-    if (gen != generation) return; // a newer take or setting superseded this one
     int flagged = 0;
     for (auto& n : r.notes) flagged += n.lowConfidence ? 1 : 0;
     {
@@ -196,7 +201,7 @@ void Voice2LeadProcessor::applyResult (int gen, v2l::AnalysisResult r)
 
 void Voice2LeadProcessor::reanalyzeNotes()
 {
-    if (! result.frames.empty()) startAnalysis (take, false);
+    if (! take.audio.empty()) startAnalysis (take); // full analysis: always matches the current take
 }
 
 bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
@@ -222,8 +227,8 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
         for (int i = 0; i < len; ++i)
             t.audio[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
 
-    startAnalysis (std::move (t), true);
-    if (reader->lengthInSamples > maxLen) lastStatus = "File longer than 60 s: using the first 60 s. " + lastStatus;
+    notice = reader->lengthInSamples > maxLen ? "File longer than 60 s: using the first 60 s." : "";
+    startAnalysis (std::move (t));
     return true;
 }
 
@@ -232,7 +237,7 @@ juce::String Voice2LeadProcessor::getStatus() const
     juce::String s;
     if (capture.isCapturing()) s = "Recording...";
     else if (analyzing) s = "Analyzing...";
-    else if (lastStatus.isNotEmpty()) s = lastStatus;
+    else if (lastStatus.isNotEmpty()) s = notice.isNotEmpty() ? notice + " " + lastStatus : lastStatus;
     else s = isStandalone() ? "Press Record and sing, or Load a WAV"
                             : "Arm, press play in FL and sing";
     if (clipping) s << "  |  Input is clipping: turn the mic gain down";
@@ -249,6 +254,7 @@ void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
         state.setProperty ("sampleRate", take.sampleRate, nullptr);
         state.setProperty ("posValid", take.pos.valid, nullptr);
         state.setProperty ("ppq", take.pos.ppqAtStart, nullptr);
+        state.setProperty ("barPpq", take.pos.barStartPpq, nullptr);
         state.setProperty ("bpm", take.pos.bpm, nullptr);
         state.setProperty ("tsNum", take.pos.tsNum, nullptr);
         state.setProperty ("tsDen", take.pos.tsDen, nullptr);
@@ -270,6 +276,7 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
     t.sampleRate = state.getProperty ("sampleRate", 48000.0);
     t.pos.valid = state.getProperty ("posValid", false);
     t.pos.ppqAtStart = state.getProperty ("ppq", 0.0);
+    t.pos.barStartPpq = state.getProperty ("barPpq", t.pos.ppqAtStart);
     t.pos.bpm = state.getProperty ("bpm", 120.0);
     t.pos.tsNum = state.getProperty ("tsNum", 4);
     t.pos.tsDen = state.getProperty ("tsDen", 4);
@@ -278,7 +285,7 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
         t.audio.resize (mb->getSize() / sizeof (float));
         mb->copyTo (t.audio.data(), 0, t.audio.size() * sizeof (float));
     }
-    if (! t.audio.empty()) startAnalysis (std::move (t), true);
+    if (! t.audio.empty()) startAnalysis (std::move (t));
 }
 
 juce::AudioProcessorEditor* Voice2LeadProcessor::createEditor()

@@ -23,3 +23,10 @@ target_link_libraries(v2l_tests PRIVATE
     juce::juce_recommended_warning_flags)
 
 add_test(NAME v2l_tests COMMAND v2l_tests)
+
+# Processor-level tests: link the plugin's shared code (which already contains the JUCE modules).
+add_executable(v2l_plugin_tests PluginTestMain.cpp ProcessorTest.cpp)
+target_include_directories(v2l_plugin_tests PRIVATE $<TARGET_PROPERTY:Voice2Lead,INCLUDE_DIRECTORIES>)
+target_compile_definitions(v2l_plugin_tests PRIVATE $<TARGET_PROPERTY:Voice2Lead,COMPILE_DEFINITIONS>)
+target_link_libraries(v2l_plugin_tests PRIVATE Voice2Lead)
+add_test(NAME v2l_plugin_tests COMMAND v2l_plugin_tests)

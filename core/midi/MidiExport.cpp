@@ -1,4 +1,5 @@
 #include "MidiExport.h"
+#include <algorithm>
 #include <cmath>
 
 namespace v2l
@@ -8,7 +9,9 @@ juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, cons
     const double bpm = take.pos.valid && take.pos.bpm > 0 ? take.pos.bpm : 120.0;
     const int num = take.pos.valid ? take.pos.tsNum : 4;
     const int den = take.pos.valid ? take.pos.tsDen : 4;
-    auto ticks = [&] (int64_t sample) { return std::round ((double) sample / take.sampleRate * bpm / 60.0 * o.ppq); };
+    // Tick 0 is the start of the bar recording began in, so dropping the clip on that bar lines it up.
+    const double barOffset = take.pos.valid ? std::max (0.0, take.pos.ppqAtStart - take.pos.barStartPpq) * o.ppq : 0.0;
+    auto ticks = [&] (int64_t sample) { return std::round (barOffset + (double) sample / take.sampleRate * bpm / 60.0 * o.ppq); };
 
     juce::MidiMessageSequence meta;
     meta.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::lround (60'000'000.0 / bpm)), 0);

@@ -17,7 +17,7 @@
 
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target v2l_tests
+cmake --build build --target v2l_tests v2l_plugin_tests
 ctest --test-dir build --output-on-failure
 ```
 

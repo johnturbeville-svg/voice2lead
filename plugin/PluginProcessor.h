@@ -4,8 +4,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Analyzer.h"
 #include "CaptureBuffer.h"
+#include <optional>
 
-class Voice2LeadProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
+class Voice2LeadProcessor : public juce::AudioProcessor, public juce::AsyncUpdater // async: takes and results arrive here
 {
 public:
     Voice2LeadProcessor();
@@ -51,10 +52,11 @@ public:
     float getInputPeak() const { return inputPeak.load(); }
     juce::String getStatus() const;
 
-private:
     void handleAsyncUpdate() override;
-    void startAnalysis (v2l::Take t, bool fullReanalysis);
-    void applyResult (int gen, v2l::AnalysisResult r);
+
+private:
+    void startAnalysis (v2l::Take t);
+    void applyResult (v2l::AnalysisResult r);
     void finishCapture();
 
     v2l::CaptureBuffer capture;
@@ -65,13 +67,13 @@ private:
     double lastPpq = 0;
 
     juce::ThreadPool pool { juce::ThreadPoolOptions{}.withNumberOfThreads (1) };
-    juce::CriticalSection dataLock; // guards take + result between the message thread and state saving
+    juce::CriticalSection dataLock; // guards take, result and the worker's finished result
     v2l::Take take;
     v2l::AnalysisResult result;
-    int generation = 0;
+    std::optional<v2l::AnalysisResult> finished; // written by the worker, collected in handleAsyncUpdate
+    int generation = 0, finishedGeneration = 0;
     bool analyzing = false;
-    juce::String lastStatus;
+    juce::String lastStatus, notice; // notice: one-off warning about the current take (e.g. cut at 60 s)
 
-    JUCE_DECLARE_WEAK_REFERENCEABLE (Voice2LeadProcessor)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Voice2LeadProcessor)
 };

@@ -52,6 +52,7 @@ public:
 
     void stop() { capturing = false; }
 
+    double getSampleRate() const { return rate; }
     bool isCapturing() const { return capturing; }
     bool overflowed() const { return full; }
     int64_t size() const { return length.load (std::memory_order_acquire); }
