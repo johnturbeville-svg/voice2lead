@@ -134,7 +134,7 @@ Mapping rules for v1 (each rule is a small, testable function):
 
 ### 6.8 Code shape
 - Pure C++ core with no JUCE GUI dependency (`analysis/`, `mapping/`, `midi/`) so it is unit-testable and reusable in PADLAB. JUCE plugin wrapper + editor on top.
-- CMake with JUCE pinned to one 8.x version via FetchContent or a submodule. Visual Studio 2026 generator on Windows. Claude also compiles the core and tests on Linux to catch errors before John builds.
+- CMake with JUCE pinned to one version (9.0.6, the current release as of 2026-12-06) via FetchContent or a submodule. Visual Studio 2026 generator on Windows. Claude also compiles the core and tests on Linux to catch errors before John builds.
 - Ponytail's `AGENTS.md` is placed at the repo root. No dependencies beyond JUCE unless a measured need appears.
 
 ## 7. Testing and acceptance
