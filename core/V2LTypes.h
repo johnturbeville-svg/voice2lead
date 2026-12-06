@@ -32,6 +32,30 @@ struct PitchFrame
     float rmsDb;
 };
 
+/** Session Horns style articulations. Order matters: it is the order of the default keyswitches. */
+enum class Articulation { NonVibrato, Vibrato, MarcatoLong, MarcatoMedium, Staccato, Staccatissimo, Rip, Grace, Fall, Count };
+
+/** Name used as the JSON key in instrument profiles. */
+inline const char* articulationName (Articulation a)
+{
+    static const char* names[] = { "NonVibrato", "Vibrato", "MarcatoLong", "MarcatoMedium", "Staccato", "Staccatissimo", "Rip", "Grace", "Fall" };
+    return a < Articulation::Count ? names[(int) a] : "";
+}
+
+/** Short label drawn on note bars ("" for plain sustain). */
+inline const char* articulationTag (Articulation a)
+{
+    static const char* tags[] = { "", "vib", "marc", "marc", "stac", "stacc", "rip", "grace", "fall" };
+    return a < Articulation::Count ? tags[(int) a] : "";
+}
+
+/** A controller value at a time in original-rate samples (CC11 0..127, or pitch bend -8192..8191). */
+struct CurvePoint
+{
+    int64_t sample;
+    int value;
+};
+
 /** A detected note. Times are in original-rate samples from the start of the take. */
 struct Note
 {
@@ -41,5 +65,6 @@ struct Note
     float confidence;
     int velocity;
     bool lowConfidence;
+    Articulation articulation = Articulation::NonVibrato;
 };
 } // namespace v2l
