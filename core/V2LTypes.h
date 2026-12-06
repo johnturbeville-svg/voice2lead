@@ -67,5 +67,6 @@ struct Note
     bool lowConfidence;
     Articulation articulation = Articulation::NonVibrato;
     float centsOff = 0; // sung pitch minus midiPitch, in cents (median over the note)
+    bool slurredIn = false; // joined to the previous note with no new attack (played legato)
 };
 } // namespace v2l

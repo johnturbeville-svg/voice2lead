@@ -15,3 +15,4 @@ target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/mapping/Profile.cp
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/analysis/Gestures.cpp)
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/mapping/Mapper.cpp)
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/mapping/Snap.cpp)
+target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/edit/NoteEdits.cpp)
