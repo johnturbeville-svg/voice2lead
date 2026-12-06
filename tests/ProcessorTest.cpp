@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "Synth.h"
 #include "mapping/Snap.h"
+#include "edit/NoteEdits.h"
 
 namespace
 {
@@ -217,5 +218,121 @@ struct ClipTest : juce::UnitTest
     }
 };
 
+struct EditsTest : juce::UnitTest
+{
+    EditsTest() : juce::UnitTest ("Edits", "v2l-plugin") {}
+
+    static int pitch0 (Rig& rig) { return rig.proc.getPerformance().notes.empty() ? -1 : rig.proc.getPerformance().notes[0].midiPitch; }
+
+    static void bump (Rig& rig, int semis = 2)
+    {
+        rig.proc.applyEdit (v2l::transpose (rig.proc.getPerformance().notes, { 0 }, semis));
+    }
+
+    void runTest() override
+    {
+        beginTest ("editThenUndo");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            expectEquals (pitch0 (rig), 57);
+            expect (! rig.proc.canUndo());
+            bump (rig);
+            expectEquals (pitch0 (rig), 59);
+            expect (rig.proc.canUndo() && rig.proc.undo());
+            expectEquals (pitch0 (rig), 57);
+            expect (rig.proc.redo());
+            expectEquals (pitch0 (rig), 59);
+        }
+
+        beginTest ("reanalysisIsUndoable");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            bump (rig);
+            rig.setParam ("sensitivity", 0.6f);
+            rig.settle();
+            expectEquals (pitch0 (rig), 57, "re-analysis shows the detected notes");
+            expect (rig.proc.undo());
+            expectEquals (pitch0 (rig), 59, "undo brings the edit back");
+        }
+
+        beginTest ("editDuringAnalysisIsUndoable");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            rig.setParam ("sensitivity", 0.7f);
+            rig.proc.handleUpdateNowIfNeeded(); // re-analysis starts on the worker
+            bump (rig);                          // edit while it runs
+            expectEquals (pitch0 (rig), 59);
+            rig.settle();
+            expect (rig.proc.undo());
+            expectEquals (pitch0 (rig), 59, "the edit is one undo away");
+        }
+
+        beginTest ("newTakeClearsHistory");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            bump (rig);
+            rig.recordTake (100);
+            rig.settle();
+            expect (! rig.proc.canUndo());
+            expectEquals (pitch0 (rig), 57);
+        }
+
+        beginTest ("restoreDetected");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            bump (rig);
+            rig.proc.applyEdit (v2l::removeNotes (rig.proc.getPerformance().notes, { 0 }));
+            expect (rig.proc.getPerformance().notes.empty());
+            rig.proc.restoreDetected();
+            expectEquals (pitch0 (rig), 57);
+            expect (rig.proc.undo() && rig.proc.getPerformance().notes.empty(), "restore is undoable");
+        }
+
+        beginTest ("editsSurviveSaveAndReload");
+        {
+            juce::MemoryBlock state;
+            {
+                Rig rig;
+                rig.recordTake (100);
+                rig.settle();
+                bump (rig);
+                rig.proc.getStateInformation (state);
+            }
+            Rig rig2;
+            rig2.proc.setStateInformation (state.getData(), (int) state.getSize());
+            rig2.settle();
+            expectEquals (pitch0 (rig2), 59, "edited pitch restored");
+            expect (rig2.proc.undo());
+            expectEquals (pitch0 (rig2), 57, "undo goes back to the detection");
+        }
+
+        beginTest ("clipUsesEditedNotes");
+        {
+            Rig rig;
+            rig.setParam ("notesOnly", 1.0f);
+            rig.recordTake (100);
+            rig.settle();
+            bump (rig);
+            int pitch = -1;
+            const auto clip = rig.proc.makeClip();
+            for (int t = 0; t < clip.getNumTracks(); ++t)
+                for (auto* e : *clip.getTrack (t))
+                    if (e->message.isNoteOn()) pitch = e->message.getNoteNumber();
+            expectEquals (pitch, 59);
+        }
+    }
+};
+
 static ProcessorTest processorTest;
+static EditsTest editsTest;
 static ClipTest clipTest;

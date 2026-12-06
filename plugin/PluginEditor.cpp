@@ -80,7 +80,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     addAndMakeVisible (dragHandle);
     dragHandle.makeMidi = [this] { return proc.makeClip(); };
 
-    proc.onAnalysisDone = [this] { refreshFromResult(); };
+    proc.onNotesChanged = [this] { refreshFromResult(); };
     refreshFromResult();
 
     setResizable (true, true);
@@ -91,7 +91,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
 
 Voice2LeadEditor::~Voice2LeadEditor()
 {
-    proc.onAnalysisDone = nullptr;
+    proc.onNotesChanged = nullptr;
 }
 
 void Voice2LeadEditor::refreshFromResult()

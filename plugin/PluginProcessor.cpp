@@ -194,7 +194,7 @@ void Voice2LeadProcessor::handleAsyncUpdate()
         if (isStandalone()) manualRecord = false;
         else params.getParameter ("armed")->setValueNotifyingHost (0.0f); // so playback can't overwrite this take
         takePending = false;
-        startAnalysis (std::move (t));
+        startAnalysis (std::move (t), true);
     }
 
     if (reanalyseRequested.exchange (false)) reanalyzeNotes();
@@ -208,7 +208,7 @@ void Voice2LeadProcessor::handleAsyncUpdate()
     if (done) applyResult (std::move (*done));
 }
 
-void Voice2LeadProcessor::startAnalysis (v2l::Take t)
+void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
 {
     if (t.audio.size() < (size_t) (0.05 * t.sampleRate))
     {
@@ -221,14 +221,16 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t)
     const auto snap = (v2l::SnapType) (int) params.getRawParameterValue ("snapType")->load();
     const int gen = ++generation;
     analyzing = true;
+    pendingNewTake = pendingNewTake || newTake; // a superseded new-take analysis still starts a new history
     {
         const juce::ScopedLock sl (dataLock);
         take = t;
     }
 
-    pool.addJob ([this, t = std::move (t), sensitivity, root, snap, gen, prof = profile]
+    pool.addJob ([this, t = std::move (t), sensitivity, root, snap, gen, newTake, prof = profile]
     {
         Finished f;
+        f.newTake = newTake;
         f.result = v2l::analyzeTake (t, sensitivity);
         f.performance = v2l::mapPerformance (f.result.notes, f.result.frames, t, prof);
         v2l::snapNotes (f.performance.notes, root, snap); // after mapping: gestures and bends stay relative to the sung pitch
@@ -245,10 +247,16 @@ void Voice2LeadProcessor::applyResult (Finished f)
 {
     int flagged = 0;
     for (auto& n : f.performance.notes) flagged += n.lowConfidence ? 1 : 0;
+    detectedNotes = f.performance.notes;
+    if (f.newTake || pendingNewTake) history.reset (detectedNotes);
+    else history.push (detectedNotes); // a re-analysis of the same take: undo returns to the edits
+    pendingNewTake = false;
+    if (savedNotes) { history.push (*savedNotes); savedNotes.reset(); } // project reload: edits on top
     {
         const juce::ScopedLock sl (dataLock);
         result = std::move (f.result);
         performance = std::move (f.performance);
+        performance.notes = history.current();
     }
     analyzing = false;
     const auto count = (int) result.notes.size();
@@ -256,12 +264,46 @@ void Voice2LeadProcessor::applyResult (Finished f)
                             : juce::String (count) + (count == 1 ? " note" : " notes")
                                   + (flagged > 0 ? " (" + juce::String (flagged) + " to check)" : juce::String())
                                   + (profile.confirmed ? juce::String() : juce::String (" | keyswitches not confirmed yet"));
-    if (onAnalysisDone) onAnalysisDone();
+    if (onNotesChanged) onNotesChanged();
+}
+
+void Voice2LeadProcessor::notesChanged()
+{
+    {
+        const juce::ScopedLock sl (dataLock);
+        performance.notes = history.current();
+    }
+    if (onNotesChanged) onNotesChanged();
+}
+
+void Voice2LeadProcessor::applyEdit (v2l::Notes edited)
+{
+    history.push (std::move (edited));
+    notesChanged();
+}
+
+bool Voice2LeadProcessor::undo()
+{
+    if (! history.undo()) return false;
+    notesChanged();
+    return true;
+}
+
+bool Voice2LeadProcessor::redo()
+{
+    if (! history.redo()) return false;
+    notesChanged();
+    return true;
+}
+
+void Voice2LeadProcessor::restoreDetected()
+{
+    applyEdit (detectedNotes);
 }
 
 void Voice2LeadProcessor::reanalyzeNotes()
 {
-    if (! take.audio.empty()) startAnalysis (take); // full analysis: always matches the current take
+    if (! take.audio.empty()) startAnalysis (take, false); // full analysis: always matches the current take
 }
 
 bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
@@ -288,7 +330,7 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
             t.audio[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
 
     notice = reader->lengthInSamples > maxLen ? "File longer than 60 s: using the first 60 s." : "";
-    startAnalysis (std::move (t));
+    startAnalysis (std::move (t), true);
     return true;
 }
 
@@ -308,7 +350,7 @@ juce::String Voice2LeadProcessor::getStatus() const
 void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::ValueTree state ("Voice2LeadState");
-    state.setProperty ("version", 1, nullptr);
+    state.setProperty ("version", 2, nullptr);
     state.appendChild (params.copyState(), nullptr);
     {
         const juce::ScopedLock sl (dataLock);
@@ -320,6 +362,24 @@ void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
         state.setProperty ("tsNum", take.pos.tsNum, nullptr);
         state.setProperty ("tsDen", take.pos.tsDen, nullptr);
         state.setProperty ("audio", juce::MemoryBlock (take.audio.data(), take.audio.size() * sizeof (float)), nullptr);
+
+        // v2: the edited notes, applied on top of the re-analysis when the project loads.
+        juce::ValueTree notes ("notes");
+        for (auto& n : performance.notes)
+        {
+            juce::ValueTree v ("note");
+            v.setProperty ("start", (juce::int64) n.startSample, nullptr);
+            v.setProperty ("end", (juce::int64) n.endSample, nullptr);
+            v.setProperty ("pitch", n.midiPitch, nullptr);
+            v.setProperty ("vel", n.velocity, nullptr);
+            v.setProperty ("art", (int) n.articulation, nullptr);
+            v.setProperty ("slur", n.slurredIn, nullptr);
+            v.setProperty ("low", n.lowConfidence, nullptr);
+            v.setProperty ("conf", n.confidence, nullptr);
+            v.setProperty ("cents", n.centsOff, nullptr);
+            notes.appendChild (v, nullptr);
+        }
+        state.appendChild (notes, nullptr);
     }
     juce::MemoryOutputStream out (dest, false);
     state.writeToStream (out);
@@ -346,7 +406,27 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
         t.audio.resize (mb->getSize() / sizeof (float));
         mb->copyTo (t.audio.data(), 0, t.audio.size() * sizeof (float));
     }
-    if (! t.audio.empty()) startAnalysis (std::move (t));
+    savedNotes.reset();
+    if (const auto notes = state.getChildWithName ("notes"); notes.isValid() && ! t.audio.empty())
+    {
+        v2l::Notes loaded;
+        for (const auto& v : notes)
+        {
+            v2l::Note n {};
+            n.startSample = (juce::int64) v.getProperty ("start", 0);
+            n.endSample = (juce::int64) v.getProperty ("end", 0);
+            n.midiPitch = juce::jlimit (0, 127, (int) v.getProperty ("pitch", 60));
+            n.velocity = juce::jlimit (1, 127, (int) v.getProperty ("vel", 100));
+            n.articulation = (v2l::Articulation) juce::jlimit (0, (int) v2l::Articulation::Count - 1, (int) v.getProperty ("art", 0));
+            n.slurredIn = v.getProperty ("slur", false);
+            n.lowConfidence = v.getProperty ("low", false);
+            n.confidence = v.getProperty ("conf", 1.0f);
+            n.centsOff = v.getProperty ("cents", 0.0f);
+            if (n.endSample > n.startSample) loaded.push_back (n);
+        }
+        savedNotes = v2l::transpose (std::move (loaded), {}, 0); // sorts and renumbers
+    }
+    if (! t.audio.empty()) startAnalysis (std::move (t), true);
 }
 
 juce::AudioProcessorEditor* Voice2LeadProcessor::createEditor()

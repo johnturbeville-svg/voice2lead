@@ -6,6 +6,7 @@
 #include "mapping/Mapper.h"
 #include "mapping/Snap.h"
 #include "midi/MidiExport.h"
+#include "edit/NoteHistory.h"
 #include "CaptureBuffer.h"
 #include <optional>
 
@@ -51,7 +52,15 @@ public:
     bool loadAudioFile (const juce::File&);
     void reanalyzeNotes(); // re-run note splitting with the current Sensitivity
 
-    std::function<void()> onAnalysisDone;
+    std::function<void()> onNotesChanged; // after an analysis, an edit, undo or redo
+
+    // Editing (message thread). Every call is one undoable step.
+    void applyEdit (v2l::Notes edited);
+    bool undo();
+    bool redo();
+    bool canUndo() const { return history.canUndo(); }
+    bool canRedo() const { return history.canRedo(); }
+    void restoreDetected();
     const v2l::AnalysisResult& getResult() const { return result; }
     const v2l::Performance& getPerformance() const { return performance; }
     const v2l::InstrumentProfile& getProfile() const { return profile; }
@@ -64,11 +73,12 @@ public:
     void handleAsyncUpdate() override;
 
 private:
-    struct Finished { v2l::AnalysisResult result; v2l::Performance performance; };
+    struct Finished { v2l::AnalysisResult result; v2l::Performance performance; bool newTake = true; };
 
     void parameterChanged (const juce::String& id, float) override;
     void loadProfile();
-    void startAnalysis (v2l::Take t);
+    void startAnalysis (v2l::Take t, bool newTake);
+    void notesChanged();
     void applyResult (Finished f);
     void finishCapture();
 
@@ -86,6 +96,10 @@ private:
     v2l::Performance performance;
     std::optional<Finished> finished; // written by the worker, collected in handleAsyncUpdate
     v2l::InstrumentProfile profile;
+    v2l::NoteHistory history;              // performance.notes always mirrors history.current()
+    v2l::Notes detectedNotes;              // the latest analysis, for "Restore detected take"
+    std::optional<v2l::Notes> savedNotes;  // edited notes from a loaded project, applied on the first result
+    bool pendingNewTake = false;
     std::atomic<bool> reanalyseRequested { false };
     int generation = 0, finishedGeneration = 0;
     bool analyzing = false;
