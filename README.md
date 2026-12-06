@@ -1,2 +1,11 @@
-# voice2lead
-Use your voice to make intricate and nuanced melodic lined for saxophone, trumpet, and more!
+# Voice2Lead by VR.FX
+
+Sing, hum or scat a melody and get back a MIDI clip of a convincing tenor sax performance — notes, articulation keyswitches, velocity, CC11 dynamics and small pitch bends — ready to play through Native Instruments Session Horns Pro in FL Studio or PADLAB.
+
+Status: design stage. No code yet.
+
+- Design: [docs/superpowers/specs/2026-12-05-voice2lead-design.md](docs/superpowers/specs/2026-12-05-voice2lead-design.md)
+- Original blueprint: [docs/blueprint/](docs/blueprint/)
+- Coding rules for AI assistants: [AGENTS.md](AGENTS.md), from [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT, © Dietrich Gebert)
+
+Stack: C++ / JUCE / CMake, VST3 + Standalone, Windows 11, Visual Studio 2026.
