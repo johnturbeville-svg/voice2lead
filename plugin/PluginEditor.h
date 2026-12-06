@@ -27,6 +27,7 @@ private:
     juce::TextButton loadButton { "Load..." };
     juce::TextButton saveButton { "Save .mid..." };
     juce::TextButton profileButton { "Profile..." };
+    juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
     juce::ToggleButton notesOnlyButton { "Notes only" };
     juce::ComboBox keyBox, snapBox;
     juce::Label keyLabel { {}, "Key" }, snapLabel { {}, "Snap" };
@@ -42,6 +43,7 @@ private:
     std::unique_ptr<Attach::SliderAttachment> sensitivityAttach, offsetAttach;
     std::unique_ptr<juce::FileChooser> chooser;
 
+    juce::TooltipWindow tooltips { this, 600 };
     juce::Rectangle<int> meterArea;
     float meterLevel = 0.0f;
 

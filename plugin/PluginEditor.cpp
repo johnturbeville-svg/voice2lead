@@ -77,6 +77,17 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     profileButton.onClick = [] { Voice2LeadProcessor::getProfileFile().revealToUser(); };
 
     addAndMakeVisible (noteStrip);
+    noteStrip.onEdit = [this] (v2l::Notes n) { proc.applyEdit (std::move (n)); };
+    noteStrip.onUndo = [this] { proc.undo(); };
+    noteStrip.onRedo = [this] { proc.redo(); };
+    for (auto* b : { &undoButton, &redoButton, &restoreButton }) addAndMakeVisible (b);
+    undoButton.onClick = [this] { proc.undo(); };
+    redoButton.onClick = [this] { proc.redo(); };
+    restoreButton.onClick = [this] { proc.restoreDetected(); };
+    undoButton.setTooltip ("Undo (Ctrl+Z)");
+    redoButton.setTooltip ("Redo (Ctrl+Y)");
+    restoreButton.setTooltip ("Put back the notes exactly as detected (undoable)");
+    noteStrip.setTooltip ("Click to select (Shift/Ctrl adds), drag up/down to move, right-click for more. Delete removes; arrow keys move.");
     addAndMakeVisible (dragHandle);
     dragHandle.makeMidi = [this] { return proc.makeClip(); };
 
@@ -96,7 +107,7 @@ Voice2LeadEditor::~Voice2LeadEditor()
 
 void Voice2LeadEditor::refreshFromResult()
 {
-    noteStrip.setData (proc.getTake(), proc.getPerformance().notes);
+    noteStrip.setNotes (proc.getTake(), proc.getPerformance().notes);
     const bool hasNotes = ! proc.getPerformance().notes.empty();
     dragHandle.setEnabled (hasNotes);
     saveButton.setEnabled (hasNotes);
@@ -109,6 +120,9 @@ void Voice2LeadEditor::timerCallback()
     if (proc.isStandalone())
         recordButton.setButtonText (proc.isRecording() ? "Stop" : "Record");
     meterLevel = proc.getInputPeak();
+    undoButton.setEnabled (proc.canUndo());
+    redoButton.setEnabled (proc.canRedo());
+    restoreButton.setEnabled (! proc.getTake().audio.empty());
     repaint (meterArea);
 }
 
@@ -196,6 +210,11 @@ void Voice2LeadEditor::resized()
     auto bottom = r.removeFromBottom (40);
     saveButton.setBounds (bottom.removeFromRight (130).reduced (2));
     dragHandle.setBounds (bottom.removeFromRight (140).reduced (2));
+    bottom.removeFromRight (8);
+    restoreButton.setBounds (bottom.removeFromRight (90).reduced (2));
+    redoButton.setBounds (bottom.removeFromRight (70).reduced (2));
+    undoButton.setBounds (bottom.removeFromRight (70).reduced (2));
+    bottom.removeFromRight (8);
     status.setBounds (bottom.reduced (0, 2));
 
     r.removeFromBottom (6);
