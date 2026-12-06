@@ -1,0 +1,7 @@
+# Pure analysis/MIDI core: no GUI, unit-testable, reusable in PADLAB.
+# INTERFACE library: each final target (plugin, tests) compiles these sources itself and links the
+# JUCE modules once, which avoids JUCE module code being compiled into two libraries.
+add_library(v2l_core INTERFACE)
+target_include_directories(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_sources(v2l_core INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/V2LTypes.h)
