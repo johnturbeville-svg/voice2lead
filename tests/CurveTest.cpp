@@ -1,0 +1,95 @@
+#include <juce_core/juce_core.h>
+#include "Synth.h"
+#include "Analyzer.h"
+#include "mapping/Mapper.h"
+
+namespace
+{
+const double sr = 48000;
+
+v2l::Performance perform (synth::Sig s)
+{
+    v2l::Take t;
+    t.sampleRate = sr;
+    t.audio = std::move (s);
+    auto r = v2l::analyzeTake (t);
+    return v2l::mapPerformance (r.notes, r.frames, t, v2l::soloTenorDefault());
+}
+
+double cents (double c) { return std::pow (2.0, c / 1200.0); }
+
+/** The controller value in effect at a time (the curve holds its last point). */
+int valueAt (const std::vector<v2l::CurvePoint>& c, double sec)
+{
+    int v = -1;
+    for (auto& p : c)
+        if (p.sample <= sec * sr) v = p.value;
+    return v;
+}
+} // namespace
+
+struct CurveTest : juce::UnitTest
+{
+    CurveTest() : juce::UnitTest ("Curves", "v2l") {}
+
+    void runTest() override
+    {
+        const double a4 = 440.0;
+
+        beginTest ("dynamicsInRangeAndThinned");
+        {
+            auto p = perform (synth::concat ({ synth::sine (a4, 0.4, sr, 0.5f), synth::sine (a4, 0.4, sr, 0.1f) }));
+            expect (! p.dynamics.empty());
+            for (size_t i = 0; i < p.dynamics.size(); ++i)
+            {
+                expect (p.dynamics[i].value >= 20 && p.dynamics[i].value <= 127);
+                if (i > 0)
+                {
+                    expect (p.dynamics[i].sample - p.dynamics[i - 1].sample >= (int64_t) (0.015 * sr) - 1, "spacing");
+                    expect (std::abs (p.dynamics[i].value - p.dynamics[i - 1].value) >= 2, "change");
+                }
+            }
+        }
+
+        beginTest ("dynamicsFollowLoudness");
+        {
+            auto p = perform (synth::concat ({ synth::sine (a4, 0.4, sr, 0.5f), synth::silence (0.1, sr), synth::sine (a4, 0.4, sr, 0.125f) }));
+            const int loud = valueAt (p.dynamics, 0.3), quiet = valueAt (p.dynamics, 0.8);
+            expect (loud > quiet && quiet > 0, juce::String (loud) + " vs " + juce::String (quiet));
+        }
+
+        beginTest ("scoopMakesNegativeBendThenZero");
+        {
+            auto p = perform (synth::concat ({ synth::glide (a4 * cents (-70), a4, 0.1, sr), synth::sine (a4, 0.5, sr) }));
+            expect (p.notes.size() == 1 && p.notes[0].articulation == v2l::Articulation::NonVibrato, "plain note");
+            expect (! p.bend.empty());
+            if (! p.bend.empty())
+            {
+                expect (p.bend.front().value < -1500, "first bend " + juce::String (p.bend.front().value));
+                expectEquals (p.bend.back().value, 0);
+            }
+        }
+
+        beginTest ("vibratoNoteHasNoBend");
+        {
+            auto p = perform (synth::vibrato (a4, 1.0, sr, 0.5f, 5.5, 40));
+            for (auto& b : p.bend) expectEquals (b.value, 0);
+        }
+
+        beginTest ("bendNeverExceedsRange");
+        {
+            auto p = perform (synth::concat ({ synth::glide (a4 * cents (-400), a4, 0.1, sr), synth::sine (a4, 0.5, sr) }));
+            for (auto& b : p.bend) expect (b.value >= -8192 && b.value <= 8191);
+            if (p.notes.size() == 1) expect (p.notes[0].articulation == v2l::Articulation::Rip, v2l::articulationName (p.notes[0].articulation));
+        }
+
+        beginTest ("mapPerformanceAssignsArticulations");
+        {
+            auto p = perform (synth::vibrato (a4, 1.0, sr, 0.5f, 5.5, 40));
+            expect (p.notes.size() == 1 && p.notes[0].articulation == v2l::Articulation::Vibrato);
+            expectEquals ((int) p.gestures.size(), (int) p.notes.size());
+        }
+    }
+};
+
+static CurveTest curveTest;

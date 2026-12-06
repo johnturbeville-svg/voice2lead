@@ -12,4 +12,23 @@ Articulation chooseArticulation (const Note& n, const Gesture& g, double lengthS
 
 /** a if the profile has a keyswitch for it, else the nearest available fallback (ending at NonVibrato). */
 Articulation availableOrFallback (Articulation a, const InstrumentProfile& p);
+
+/** Everything the MIDI clip needs beyond plain notes. */
+struct Performance
+{
+    std::vector<Note> notes;          // with articulations set
+    std::vector<Gesture> gestures;    // one per note
+    std::vector<CurvePoint> dynamics; // CC values 20..127
+    std::vector<CurvePoint> bend;     // pitch wheel -8192..8191, 0 = centre
+};
+
+/** CC11 curve following the voice's loudness: thinned to >= 15 ms apart and changes >= 2. */
+std::vector<CurvePoint> dynamicsCurve (const std::vector<PitchFrame>& frames, double originalRate);
+
+/** Pitch bend for scoops (first 150 ms) and falls (last 200 ms) that the articulation doesn't already play. */
+std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::vector<Gesture>& g,
+                                   const std::vector<PitchFrame>& frames, double originalRate, const InstrumentProfile& p);
+
+/** Gestures → articulations → curves. */
+Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p);
 } // namespace v2l
