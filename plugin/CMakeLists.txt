@@ -11,7 +11,9 @@ juce_add_plugin(Voice2Lead
 
 target_sources(Voice2Lead PRIVATE
     PluginProcessor.cpp
-    PluginEditor.cpp)
+    PluginEditor.cpp
+    NoteStrip.cpp
+    MidiDragHandle.cpp)
 
 target_include_directories(Voice2Lead PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
