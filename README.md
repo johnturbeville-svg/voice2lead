@@ -2,7 +2,7 @@
 
 Sing, hum or scat a melody and get back a MIDI clip of a convincing tenor sax performance — notes, articulation keyswitches, velocity, CC11 dynamics and small pitch bends — ready to play through Native Instruments Session Horns Pro in FL Studio or PADLAB.
 
-Status: milestone 1 built (record → notes → MIDI clip), ready for testing in FL Studio: see [docs/testing/milestone1-fl-checklist.md](docs/testing/milestone1-fl-checklist.md).
+Status: milestones 1 and 2 built (record → notes → articulations, dynamics, bends, snap to key → MIDI clip), ready for testing in FL Studio: see [docs/testing/](docs/testing/).
 
 - Build it: [BUILDING.md](BUILDING.md)
 
