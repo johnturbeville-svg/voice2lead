@@ -2,6 +2,7 @@
 
 #include "V2LTypes.h"
 #include "mapping/Mapper.h"
+#include "midi/Feel.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <vector>
 
@@ -12,6 +13,9 @@ struct ExportOptions
     int ppq = 960;
     int channel = 1;
     bool notesOnly = false; // performance clips only: plain notes, no keyswitches, CC or bend
+    FeelGrid grid = FeelGrid::Off; // keep your feel: quantize toward this grid...
+    float strength = 0.0f;         // ...by this much (0..1)
+    float swing = 0.0f;            // and delay off-beats (0..1, 1 = triplet shuffle)
 };
 
 /** Format-1 MIDI file: track 0 = tempo + time signature, track 1 = notes. Tick 0 = the start of the bar

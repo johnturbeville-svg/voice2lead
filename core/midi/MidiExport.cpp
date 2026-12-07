@@ -20,6 +20,12 @@ struct Timing
           num (take.pos.valid ? take.pos.tsNum : 4), den (take.pos.valid ? take.pos.tsDen : 4) {}
 
     double ticks (int64_t sample) const { return std::round (barOffset + (double) sample / rate * bpm / 60.0 * ppq); }
+
+    /** Note-on tick with the feel applied (rounded to whole ticks). */
+    double feelOn (int64_t sample, const ExportOptions& o) const
+    {
+        return std::round (feelTick (ticks (sample), (int) ppq, o.grid, o.strength, o.swing));
+    }
     double ticksForMs (double ms) const { return std::round (ms / 1000.0 * bpm / 60.0 * ppq); }
 
     juce::MidiMessageSequence meta() const
@@ -51,8 +57,9 @@ juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, cons
     juce::MidiMessageSequence track;
     for (const auto& n : notes)
     {
-        track.addEvent (juce::MidiMessage::noteOn (o.channel, n.midiPitch, vel (n.velocity)), t.ticks (n.startSample));
-        track.addEvent (juce::MidiMessage::noteOff (o.channel, n.midiPitch), t.ticks (n.endSample));
+        const double on = t.feelOn (n.startSample, o), shift = on - t.ticks (n.startSample);
+        track.addEvent (juce::MidiMessage::noteOn (o.channel, n.midiPitch, vel (n.velocity)), on);
+        track.addEvent (juce::MidiMessage::noteOff (o.channel, n.midiPitch), std::max (on + 1, t.ticks (n.endSample) + shift)); // length kept
     }
     return assemble (t, track, o.ppq);
 }
@@ -78,7 +85,8 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
     for (size_t i = 0; i < perf.notes.size(); ++i)
     {
         const auto& n = perf.notes[i];
-        const double on = t.ticks (n.startSample);
+        const double on = t.feelOn (n.startSample, o);    // keep your feel: the note-on moves, the KS follows
+        const double shift = on - t.ticks (n.startSample);
         const bool phraseStart = i == 0 || n.startSample - perf.notes[i - 1].endSample >= phraseGap;
         const int ks = p.keyswitch[(size_t) n.articulation];
 
@@ -94,10 +102,16 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
         track.addEvent (centre, on); // never start a note bent
         track.addEvent (juce::MidiMessage::noteOn (ch, n.midiPitch, vel (n.velocity)), on);
 
-        double off = t.ticks (n.endSample);
-        if (p.legatoOverlap && i + 1 < perf.notes.size() && perf.notes[i + 1].slurredIn
-            && perf.notes[i + 1].midiPitch != n.midiPitch) // same pitch: an overlap would cut the repeat short
-            off = std::max (off, t.ticks (perf.notes[i + 1].startSample) + overlap); // slur: overlap into the next note
+        double off = std::max (on + 1, t.ticks (n.endSample) + shift); // length kept
+        if (i + 1 < perf.notes.size())
+        {
+            const auto& next = perf.notes[i + 1];
+            const double nextOn = t.feelOn (next.startSample, o);
+            if (p.legatoOverlap && next.slurredIn && next.midiPitch != n.midiPitch) // same pitch: an overlap would cut the repeat short
+                off = std::max (off, nextOn + overlap); // slur: overlap into the next note
+            else if (next.midiPitch == n.midiPitch && off > nextOn)
+                off = std::max (on + 1, nextOn); // quantising can push a repeat into the next one: end it there
+        }
         track.addEvent (juce::MidiMessage::noteOff (ch, n.midiPitch), off);
         lastTick = std::max (lastTick, off);
     }

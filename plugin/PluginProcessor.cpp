@@ -14,6 +14,13 @@ juce::StringArray snapNames()
     return names;
 }
 
+juce::StringArray feelNames()
+{
+    juce::StringArray names;
+    for (int i = 0; i < (int) v2l::FeelGrid::Count; ++i) names.add (v2l::feelGridName ((v2l::FeelGrid) i));
+    return names;
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     using namespace juce;
@@ -27,7 +34,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
              std::make_unique<AudioParameterBool> (ParameterID { "notesOnly", 1 }, "Notes only", false),
              std::make_unique<AudioParameterChoice> (ParameterID { "snapRoot", 1 }, "Key",
                                                      StringArray { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }, 0),
-             std::make_unique<AudioParameterChoice> (ParameterID { "snapType", 1 }, "Snap", snapNames(), 0) };
+             std::make_unique<AudioParameterChoice> (ParameterID { "snapType", 1 }, "Snap", snapNames(), 0),
+             std::make_unique<AudioParameterChoice> (ParameterID { "feelGrid", 1 }, "Feel grid", feelNames(), 0),
+             std::make_unique<AudioParameterFloat> (ParameterID { "feelStrength", 1 }, "Feel strength",
+                                                    NormalisableRange<float> (0.0f, 100.0f, 1.0f), 75.0f),
+             std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing",
+                                                    NormalisableRange<float> (0.0f, 100.0f, 1.0f), 0.0f) };
 }
 } // namespace
 
@@ -75,6 +87,9 @@ juce::MidiFile Voice2LeadProcessor::makeClip() const
 {
     v2l::ExportOptions o;
     o.notesOnly = params.getRawParameterValue ("notesOnly")->load() > 0.5f;
+    o.grid = (v2l::FeelGrid) (int) params.getRawParameterValue ("feelGrid")->load();
+    o.strength = params.getRawParameterValue ("feelStrength")->load() / 100.0f;
+    o.swing = params.getRawParameterValue ("swing")->load() / 100.0f;
     return v2l::buildMidi (performance, take, profile, o);
 }
 
@@ -337,11 +352,11 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
     juce::AudioBuffer<float> buf ((int) reader->numChannels, len);
     reader->read (&buf, 0, len, 0, true, true);
 
-    std::vector<float> mono ((size_t) len, 0.0f);
+    std::vector<float> downmix ((size_t) len, 0.0f);
     for (int ch = 0; ch < buf.getNumChannels(); ++ch)
         for (int i = 0; i < len; ++i)
-            mono[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
-    auto t = v2l::storeTake (mono, reader->sampleRate, maxTakeSeconds); // 16-bit / 44.1 kHz
+            downmix[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
+    auto t = v2l::storeTake (downmix, reader->sampleRate, maxTakeSeconds); // 16-bit / 44.1 kHz
 
     notice = seconds > maxTakeSeconds ? "Using the first 30 s of a " + duration + " file." : "";
     {

@@ -32,7 +32,10 @@ private:
     juce::TextButton profileButton { "Profile..." };
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
     juce::ToggleButton notesOnlyButton { "Notes only" };
-    juce::ComboBox keyBox, snapBox;
+    juce::ComboBox keyBox, snapBox, feelBox;
+    juce::Slider strengthSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    juce::Slider swingSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    juce::Label feelLabel { {}, "Feel" }, strengthLabel { {}, "Strength" }, swingLabel { {}, "Swing" };
     juce::Label keyLabel { {}, "Key" }, snapLabel { {}, "Snap" };
     juce::Slider sensitivity { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::Slider offset { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
@@ -42,7 +45,8 @@ private:
     MidiDragHandle dragHandle;
 
     std::unique_ptr<Attach::ButtonAttachment> armAttach, notesOnlyAttach;
-    std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach;
+    std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach, feelAttach;
+    std::unique_ptr<Attach::SliderAttachment> strengthAttach, swingAttach;
     std::unique_ptr<Attach::SliderAttachment> sensitivityAttach, offsetAttach;
     std::unique_ptr<juce::FileChooser> chooser;
 

@@ -17,3 +17,4 @@ target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/mapping/Mapper.cpp
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/mapping/Snap.cpp)
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/edit/NoteEdits.cpp)
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/StoredTake.cpp)
+target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/midi/Feel.cpp)

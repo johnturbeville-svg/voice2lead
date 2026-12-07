@@ -69,6 +69,28 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     snapAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "snapType", snapBox);
     snapBox.setTooltip ("Pull every note onto a scale or onto a chord's tones (Off = exactly what you sang)");
 
+    // Keep your feel: applied to the dragged clip, the preview and the lead sheet (the note view shows timing as sung).
+    addAndMakeVisible (feelBox);
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.params.getParameter ("feelGrid")))
+        feelBox.addItemList (choice->choices, 1);
+    feelAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "feelGrid", feelBox);
+    feelBox.setTooltip ("Quantize grid for the clip (Off = exactly as sung)");
+    for (auto* s : { &strengthSlider, &swingSlider })
+    {
+        addAndMakeVisible (s);
+        s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
+        s->setTextValueSuffix ("%");
+    }
+    strengthAttach = std::make_unique<Attach::SliderAttachment> (proc.params, "feelStrength", strengthSlider);
+    swingAttach = std::make_unique<Attach::SliderAttachment> (proc.params, "swing", swingSlider);
+    strengthSlider.setTooltip ("How far notes move toward the grid (100% = exactly on it)");
+    swingSlider.setTooltip ("Delays off-beats (100% = full triplet shuffle)");
+    for (auto* l : { &feelLabel, &strengthLabel, &swingLabel })
+    {
+        addAndMakeVisible (l);
+        l->setFont (labelFont (16.0f));
+    }
+
     addAndMakeVisible (notesOnlyButton);
     notesOnlyAttach = std::make_unique<Attach::ButtonAttachment> (proc.params, "notesOnly", notesOnlyButton);
     notesOnlyButton.setTooltip ("Drag plain notes only: no keyswitches, dynamics or bends");
@@ -95,8 +117,8 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     refreshFromResult();
 
     setResizable (true, true);
-    setResizeLimits (860, 300, 1800, 900);
-    setSize (900, 360);
+    setResizeLimits (1100, 330, 2000, 1000);
+    setSize (1120, 380);
     startTimerHz (30);
 }
 
@@ -189,7 +211,7 @@ void Voice2LeadEditor::resized()
     auto r = getLocalBounds().reduced (12);
     r.removeFromTop (34);
 
-    auto controls = r.removeFromTop (104);
+    auto controls = r.removeFromTop (112);
     auto first = controls.removeFromLeft (110);
     (proc.isStandalone() ? static_cast<juce::Component&> (recordButton) : armButton).setBounds (first.removeFromTop (38).reduced (0, 2));
     loadButton.setBounds (first.removeFromTop (38).reduced (0, 2));
@@ -216,6 +238,17 @@ void Voice2LeadEditor::resized()
     auto lastCol = controls.removeFromLeft (130);
     notesOnlyButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
     profileButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
+    controls.removeFromLeft (14);
+
+    auto feelCol = controls.removeFromLeft (230);
+    for (auto [comp, label] : { std::pair<juce::Component*, juce::Label*> { &feelBox, &feelLabel },
+                                std::pair<juce::Component*, juce::Label*> { &strengthSlider, &strengthLabel },
+                                std::pair<juce::Component*, juce::Label*> { &swingSlider, &swingLabel } })
+    {
+        auto row = feelCol.removeFromTop (36).reduced (0, 3);
+        label->setBounds (row.removeFromLeft (76));
+        comp->setBounds (row);
+    }
 
     auto bottom = r.removeFromBottom (40);
     saveButton.setBounds (bottom.removeFromRight (130).reduced (2));

@@ -497,6 +497,26 @@ struct StorageTest : juce::UnitTest
             expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].midiPitch == 57);
         }
 
+        beginTest ("feelSettingsReachTheClip");
+        {
+            Rig rig;
+            auto wav = writeWav (synth::concat ({ synth::silence (0.26, 44100), synth::sine (220, 0.5, 44100) }), 44100);
+            rig.proc.loadAudioFile (wav);
+            rig.settle();
+            rig.setParam ("notesOnly", 1.0f);
+            auto firstOn = [&]
+            {
+                const auto clip = rig.proc.makeClip();
+                for (auto* e : *clip.getTrack (1)) if (e->message.isNoteOn()) return (int) e->message.getTimeStamp();
+                return -1;
+            };
+            const int asSung = firstOn();
+            rig.setParam ("feelGrid", (float) v2l::FeelGrid::Eighth);
+            rig.setParam ("feelStrength", 100.0f);
+            expect (asSung != 480 && firstOn() == 480, juce::String (asSung) + " -> " + juce::String (firstOn()));
+            wav.deleteFile();
+        }
+
         beginTest ("importsMp3");
         {
             Rig rig;
