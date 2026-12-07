@@ -1,9 +1,11 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "StoredTake.h"
 
 namespace
 {
-constexpr double maxTakeSeconds = 60.0;
+constexpr double maxTakeSeconds = 30.0;    // recordings, and the part of an import that is used
+constexpr double maxImportSeconds = 300.0; // longest file accepted
 
 juce::StringArray snapNames()
 {
@@ -187,8 +189,9 @@ void Voice2LeadProcessor::handleAsyncUpdate()
     {
         const auto takeRate = capture.getSampleRate();
         const int trim = (int) std::lround (params.getRawParameterValue ("captureOffsetMs")->load() * takeRate / 1000.0);
-        auto t = capture.takeSnapshot (trim);
-        notice = capture.overflowed() ? "Take full (60 s): recording stopped." : "";
+        const auto raw = capture.takeSnapshot (trim);
+        auto t = v2l::storeTake (raw.audio, raw.sampleRate, maxTakeSeconds, raw.pos); // 16-bit / 44.1 kHz
+        notice = capture.overflowed() ? "Take full (30 s): recording stopped." : "";
         if (getSampleRate() > 0 && std::abs (getSampleRate() - takeRate) > 0.5)
             capture.prepare (getSampleRate(), maxTakeSeconds); // safe: the audio thread won't start while pending
         if (isStandalone()) manualRecord = false;
@@ -322,19 +325,25 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
         return false;
     }
 
-    const auto maxLen = (juce::int64) (reader->sampleRate * maxTakeSeconds);
-    const auto len = (int) juce::jmin (reader->lengthInSamples, maxLen);
+    const double seconds = (double) reader->lengthInSamples / reader->sampleRate;
+    const auto duration = juce::String ((int) seconds / 60) + ":" + juce::String ((int) seconds % 60).paddedLeft ('0', 2);
+    if (seconds > maxImportSeconds)
+    {
+        lastStatus = "File is longer than 5 minutes (" + duration + "): trim it and try again";
+        return false;
+    }
+
+    const auto len = (int) juce::jmin (reader->lengthInSamples, (juce::int64) std::ceil (reader->sampleRate * maxTakeSeconds));
     juce::AudioBuffer<float> buf ((int) reader->numChannels, len);
     reader->read (&buf, 0, len, 0, true, true);
 
-    v2l::Take t;
-    t.sampleRate = reader->sampleRate;
-    t.audio.assign ((size_t) len, 0.0f);
+    std::vector<float> mono ((size_t) len, 0.0f);
     for (int ch = 0; ch < buf.getNumChannels(); ++ch)
         for (int i = 0; i < len; ++i)
-            t.audio[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
+            mono[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
+    auto t = v2l::storeTake (mono, reader->sampleRate, maxTakeSeconds); // 16-bit / 44.1 kHz
 
-    notice = reader->lengthInSamples > maxLen ? "File longer than 60 s: using the first 60 s." : "";
+    notice = seconds > maxTakeSeconds ? "Using the first 30 s of a " + duration + " file." : "";
     {
         const juce::ScopedLock sl (dataLock);
         savedNotes.reset(); // a new file replaces the loaded project's take and its edits
@@ -359,7 +368,7 @@ juce::String Voice2LeadProcessor::getStatus() const
 void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::ValueTree state ("Voice2LeadState");
-    state.setProperty ("version", 2, nullptr);
+    state.setProperty ("version", 3, nullptr);
     state.appendChild (params.copyState(), nullptr);
     {
         const juce::ScopedLock sl (dataLock);
@@ -370,7 +379,11 @@ void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
         state.setProperty ("bpm", take.pos.bpm, nullptr);
         state.setProperty ("tsNum", take.pos.tsNum, nullptr);
         state.setProperty ("tsDen", take.pos.tsDen, nullptr);
-        state.setProperty ("audio", juce::MemoryBlock (take.audio.data(), take.audio.size() * sizeof (float)), nullptr);
+        // v3: 16-bit samples (takes are stored on the 16-bit grid, so nothing is lost).
+        juce::MemoryBlock pcm (take.audio.size() * sizeof (juce::int16));
+        auto* dst = static_cast<juce::int16*> (pcm.getData());
+        for (size_t i = 0; i < take.audio.size(); ++i) dst[i] = (juce::int16) std::lround (juce::jlimit (-1.0f, 1.0f, take.audio[i]) * 32767.0f);
+        state.setProperty ("audio16", pcm, nullptr);
 
         // v2: the edited notes, applied on top of the re-analysis when the project loads. They must belong to
         // the saved take: while a loaded project is still analysing, its own saved notes; while a new take is
@@ -415,7 +428,13 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
     t.pos.bpm = state.getProperty ("bpm", 120.0);
     t.pos.tsNum = state.getProperty ("tsNum", 4);
     t.pos.tsDen = state.getProperty ("tsDen", 4);
-    if (auto* mb = state.getProperty ("audio").getBinaryData())
+    if (auto* pcm = state.getProperty ("audio16").getBinaryData())
+    {
+        const auto* src = static_cast<const juce::int16*> (pcm->getData());
+        t.audio.resize (pcm->getSize() / sizeof (juce::int16));
+        for (size_t i = 0; i < t.audio.size(); ++i) t.audio[i] = (float) src[i] / 32767.0f;
+    }
+    else if (auto* mb = state.getProperty ("audio").getBinaryData()) // v1/v2 projects: 32-bit float
     {
         t.audio.resize (mb->getSize() / sizeof (float));
         mb->copyTo (t.audio.data(), 0, t.audio.size() * sizeof (float));

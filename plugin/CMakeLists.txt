@@ -20,7 +20,8 @@ target_include_directories(Voice2Lead PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(Voice2Lead PUBLIC
     JUCE_USE_CURL=0
     JUCE_WEB_BROWSER=0
-    JUCE_VST3_CAN_REPLACE_VST2=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_USE_MP3AUDIOFORMAT=1)
 
 target_link_libraries(Voice2Lead
     PRIVATE

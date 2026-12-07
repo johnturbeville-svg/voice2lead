@@ -4,7 +4,7 @@
 #include "NoteStrip.h"
 #include "MidiDragHandle.h"
 
-class Voice2LeadEditor : public juce::AudioProcessorEditor, private juce::Timer
+class Voice2LeadEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit Voice2LeadEditor (Voice2LeadProcessor&);
@@ -12,6 +12,9 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
     void timerCallback() override;

@@ -144,7 +144,7 @@ struct ProcessorTest : juce::UnitTest
             }
             expect (rig.proc.loadAudioFile (wav));
             rig.settle();
-            expect (rig.proc.getStatus().contains ("60 s"), rig.proc.getStatus());
+            expect (rig.proc.getStatus().contains ("first 30 s"), rig.proc.getStatus());
             wav.deleteFile();
         }
     }
@@ -407,6 +407,107 @@ struct EditsTest : juce::UnitTest
     }
 };
 
+namespace
+{
+juce::File writeWav (const synth::Sig& sig, double sr)
+{
+    auto wav = juce::File::createTempFile (".wav");
+    juce::WavAudioFormat fmt;
+    std::unique_ptr<juce::AudioFormatWriter> w (fmt.createWriterFor (new juce::FileOutputStream (wav), sr, 1, 16, {}, 0));
+    const float* chans[] = { sig.data() };
+    w->writeFromFloatArrays (chans, 1, (int) sig.size());
+    return wav;
+}
+} // namespace
+
+struct StorageTest : juce::UnitTest
+{
+    StorageTest() : juce::UnitTest ("Storage", "v2l-plugin") {}
+
+    void runTest() override
+    {
+        beginTest ("recordCapsAtThirtySeconds");
+        {
+            Rig rig;
+            rig.setArmed (true);
+            rig.head.playing = true;
+            for (int i = 0; i < 31 * 48000 / 512; ++i) rig.block();
+            rig.settle();
+            expectEquals ((int) rig.proc.getTake().audio.size(), 30 * 44100);
+            expect (rig.proc.getStatus().contains ("30 s"), rig.proc.getStatus());
+        }
+
+        beginTest ("recordedTakeIs44k16bit");
+        {
+            Rig rig;
+            rig.recordTake (50);
+            rig.settle();
+            const auto& t = rig.proc.getTake();
+            expectEquals (t.sampleRate, 44100.0);
+            bool onGrid = ! t.audio.empty();
+            for (float x : t.audio) onGrid = onGrid && std::abs (x * 32767.0 - std::round (x * 32767.0)) < 1e-3;
+            expect (onGrid);
+        }
+
+        beginTest ("importLongFileUsesFirst30s");
+        {
+            Rig rig;
+            auto wav = writeWav (synth::sine (220, 40.0, 8000), 8000);
+            expect (rig.proc.loadAudioFile (wav));
+            rig.settle();
+            expectEquals ((int) rig.proc.getTake().audio.size(), 30 * 44100);
+            expect (rig.proc.getStatus().contains ("first 30 s of a 0:40 file"), rig.proc.getStatus());
+            wav.deleteFile();
+        }
+
+        beginTest ("importRejectsOverFiveMinutes");
+        {
+            Rig rig;
+            auto wav = writeWav (synth::Sig ((size_t) (301 * 8000), 0.0f), 8000);
+            expect (! rig.proc.loadAudioFile (wav));
+            expect (rig.proc.getStatus().contains ("5 minutes"), rig.proc.getStatus());
+            expect (rig.proc.getTake().audio.empty(), "nothing loaded");
+            wav.deleteFile();
+        }
+
+        beginTest ("stateSizeFor30sTake");
+        {
+            Rig rig;
+            auto wav = writeWav (synth::sine (220, 30.0, 44100), 44100);
+            rig.proc.loadAudioFile (wav);
+            rig.settle();
+            juce::MemoryBlock state;
+            rig.proc.getStateInformation (state);
+            expect (state.getSize() < 3 * 1024 * 1024, juce::String ((int) state.getSize()) + " bytes");
+            wav.deleteFile();
+        }
+
+        beginTest ("oldFloatStateStillLoads");
+        {
+            auto audio = synth::sine (220, 1.0, 48000);
+            juce::ValueTree state ("Voice2LeadState");
+            state.setProperty ("version", 2, nullptr);
+            state.setProperty ("sampleRate", 48000.0, nullptr);
+            state.setProperty ("audio", juce::MemoryBlock (audio.data(), audio.size() * sizeof (float)), nullptr);
+            juce::MemoryOutputStream out;
+            state.writeToStream (out);
+            Rig rig;
+            rig.proc.setStateInformation (out.getData(), (int) out.getDataSize());
+            rig.settle();
+            expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].midiPitch == 57);
+        }
+
+        beginTest ("importsMp3");
+        {
+            Rig rig;
+            expect (rig.proc.loadAudioFile (juce::File (V2L_FIXTURES).getChildFile ("a4_sine.mp3")), rig.proc.getStatus());
+            rig.settle();
+            expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].midiPitch == 69, rig.proc.getStatus());
+        }
+    }
+};
+
+static StorageTest storageTest;
 static ProcessorTest processorTest;
 static EditsTest editsTest;
 static ClipTest clipTest;

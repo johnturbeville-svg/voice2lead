@@ -126,9 +126,19 @@ void Voice2LeadEditor::timerCallback()
     repaint (meterArea);
 }
 
+bool Voice2LeadEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return files.size() == 1 && juce::File (files[0]).hasFileExtension ("wav;aif;aiff;mp3");
+}
+
+void Voice2LeadEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    if (isInterestedInFileDrag (files)) proc.loadAudioFile (juce::File (files[0]));
+}
+
 void Voice2LeadEditor::chooseFileToLoad()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Load a voice recording", juce::File(), "*.wav;*.aif;*.aiff");
+    chooser = std::make_unique<juce::FileChooser> ("Load a voice recording", juce::File(), "*.wav;*.aif;*.aiff;*.mp3");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
