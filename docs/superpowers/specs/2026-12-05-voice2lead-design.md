@@ -136,6 +136,14 @@ Mapping rules for v1 (each rule is a small, testable function):
 - A **Key** menu (C..B) and a **Snap** menu: Off (default), Major, Minor, Major Pentatonic, Minor Pentatonic and Blues scales, plus chord tones for Major, Minor, 7, Maj7, m7, m7b5, dim, dim7, aug, sus2, sus4, 7sus4, 6, m6, add9, 9, Maj9, m9, 11 and 13.
 - Each note moves to the nearest allowed pitch. An exact tie goes toward the side the voice was on. Only pitches change; timing, articulations, bends and dynamics stay as sung. Off restores the sung pitches.
 
+### 6.8b Additions decided 2026-12-07 (John's choices; details are Claude's calls)
+- **Recording:** up to **30 s mono**, stored in the project as **16-bit / 44.1 kHz** (about 2.6 MB at most). Captured at the host rate, converted when the take ends. This replaces the 60 s float storage of §6.2/§6.7.
+- **Import:** WAV, AIFF and **MP3**, by Load... or drag-and-drop onto the plugin. Voice only. Files up to **5 minutes** are accepted; only the **first 30 s** is used and stored (16-bit / 44.1 kHz); longer files are refused with a message.
+- **Keep your feel:** grid (Off, 1/8, 1/16, 1/8T, 1/16T), strength 0–100%, swing 0–100% (100% = full triplet shuffle). Applied to the clip, the preview and the lead sheet. The note view shows timing as sung.
+- **Preview:** a built-in, simple reed-like voice plays the clip inside the plugin. It follows the notes, CC11, bend and vibrato, and ignores keyswitches.
+- **Lead sheet:** MusicXML in concert pitch or for B♭ tenor (written a major 9th up). Key signature from Key/Snap. Marks staccato, staccatissimo, accents, scoops (rip/grace) and falls.
+- **Round 2 (separate plan):** scat syllables → articulation (including a new Growl), beatbox → drums mode with an editable drum map, and comping across up to 8 kept takes.
+
 ### 6.8 Code shape
 - Pure C++ core with no JUCE GUI dependency (`analysis/`, `mapping/`, `midi/`) so it is unit-testable and reusable in PADLAB. JUCE plugin wrapper + editor on top.
 - CMake with JUCE pinned to one version (9.0.6, the current release as of 2026-12-06) via FetchContent or a submodule. Visual Studio 2026 generator on Windows. Claude also compiles the core and tests on Linux to catch errors before John builds.
