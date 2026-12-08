@@ -95,6 +95,46 @@ struct LookTest : juce::UnitTest
             file.deleteFile();
         }
 
+        beginTest ("disabledButtonsStayReadable");
+        {
+            VrfxLookAndFeel look;
+            juce::TextButton b ("Undo");
+            b.setLookAndFeel (&look);
+            b.setSize (110, 36);
+            b.setEnabled (false);
+            const auto img = b.createComponentSnapshot (b.getLocalBounds());
+            keep (img, "disabled-button");
+            auto lum = [] (juce::Colour c)
+            {
+                auto lin = [] (float v) { return v <= 0.03928f ? v / 12.92f : std::pow ((v + 0.055f) / 1.055f, 2.4f); };
+                return 0.2126f * lin (c.getFloatRed()) + 0.7152f * lin (c.getFloatGreen()) + 0.0722f * lin (c.getFloatBlue());
+            };
+            float lo = 1.0f, hi = 0.0f;
+            for (int x = 30; x < 80; ++x)
+                for (int y = 10; y < 26; ++y) { const float l = lum (img.getPixelAt (x, y)); lo = juce::jmin (lo, l); hi = juce::jmax (hi, l); }
+            const float ratio = (hi + 0.05f) / (lo + 0.05f);
+            expect (ratio >= 4.5f, "text contrast " + juce::String (ratio, 2) + ":1");
+            b.setLookAndFeel (nullptr);
+        }
+
+        beginTest ("tabFollowsThePanels");
+        {
+            Voice2LeadProcessor proc;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            ed->setSize (1120, 440);
+            const auto order = ed->createKeyboardFocusTraverser()->getAllComponents (ed.get());
+            auto at = [&order] (const juce::String& title)
+            {
+                for (size_t i = 0; i < order.size(); ++i)
+                    if (auto* b = dynamic_cast<juce::Button*> (order[i]); b != nullptr && b->getButtonText() == title) return (int) i;
+                return -1;
+            };
+            // Panel by panel, top to bottom inside each: Arm, Load, ... Notes only, Profile, Keep takes.
+            const int arm = at ("Arm"), load = at ("Load..."), notesOnly = at ("Notes only"), profile = at ("Profile..."), keep = at ("Keep takes");
+            expect (arm >= 0 && arm < load && load < notesOnly && notesOnly < profile && profile < keep,
+                    juce::String (arm) + " " + juce::String (load) + " " + juce::String (notesOnly) + " " + juce::String (profile) + " " + juce::String (keep));
+        }
+
         beginTest ("everyControlTakesKeyboardFocus");
         {
             Voice2LeadProcessor proc;

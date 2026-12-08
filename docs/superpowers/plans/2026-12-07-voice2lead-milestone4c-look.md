@@ -17,7 +17,7 @@
 - The portrait is `assets/vrfx-portrait.png` (160×160, from John).
 
 ## Review Focus
-1. **The plugin window resized to its minimum (1100×330) and maximum (2000×1000).** Expected: the logo bar and panels scale without overlapping controls. Test: `editorPaintsAtMinAndMaxSize`.
+1. **The plugin window resized to its minimum (1100×380) and maximum (2000×1000).** Expected: the logo bar and panels scale without overlapping controls. Test: `editorPaintsAtMinAndMaxSize`.
 2. **The portrait missing or unreadable.** Expected: the bar still draws (a chrome tile, no crash). Test: `logoBarWithoutPortrait`.
 3. **Tab order.** Expected: Tab walks every control left to right, top to bottom. Test: `everyControlTakesKeyboardFocus`.
 4. **Disabled controls in Drums mode.** Expected: greyed out but still readable. Covered by the snapshot check in the checklist.

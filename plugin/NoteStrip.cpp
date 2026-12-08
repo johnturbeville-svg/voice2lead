@@ -249,6 +249,7 @@ void NoteStrip::showMenu (int hit, int64_t sample)
 
     const auto minSamples = (int64_t) (minSplitSec * sampleRate);
     const auto hitStart = hit >= 0 ? notes[(size_t) hit].startSample : -1;
+    m.setLookAndFeel (&getLookAndFeel());
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
                      [safe = juce::Component::SafePointer<NoteStrip> (this), hit, hitStart, sample, minSamples] (int choice)
                      {

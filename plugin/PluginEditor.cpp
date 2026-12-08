@@ -13,6 +13,17 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     setLookAndFeel (&look);
     for (auto* s : { &sensitivity, &offset, &strengthSlider, &swingSlider })
         s->setWantsKeyboardFocus (true); // Tab reaches them; the arrow keys turn them
+
+    // Tab goes panel by panel, top to bottom inside each; a mouse click doesn't leave a focus ring behind.
+    int order = 1;
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &armButton, &recordButton, &loadButton, &modeBox, &sensitivity, &offset, &keyBox, &snapBox,
+             &notesOnlyButton, &profileButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
+             &previewButton, &undoButton, &redoButton, &restoreButton, &saveButton, &leadSheetButton })
+    {
+        c->setExplicitFocusOrder (order++);
+        if (c != &noteStrip) c->setMouseClickGrabsKeyboardFocus (false);
+    }
     addAndMakeVisible (logoBar);
     armButton.setColour (juce::ToggleButton::tickColourId, vrfx::ledRec);
     recordButton.setColour (juce::TextButton::buttonOnColourId, vrfx::ledRec);
@@ -123,6 +134,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
         juce::PopupMenu m;
         m.addItem (1, "Concert pitch");
         m.addItem (2, juce::String::fromUTF8 ("Tenor sax in B\xe2\x99\xad (written a 9th up)"));
+        m.setLookAndFeel (&look);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&leadSheetButton),
                          [safe = juce::Component::SafePointer<Voice2LeadEditor> (this)] (int choice)
                          {
@@ -151,6 +163,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
 
 Voice2LeadEditor::~Voice2LeadEditor()
 {
+    juce::PopupMenu::dismissAllActiveMenus(); // open menus use our look: close them before it goes
     setLookAndFeel (nullptr);
     proc.onNotesChanged = nullptr;
 }
@@ -170,8 +183,10 @@ void Voice2LeadEditor::timerCallback()
 {
     status.setText (proc.getStatus(), juce::dontSendNotification);
     if (proc.isStandalone())
+    {
         recordButton.setButtonText (proc.isRecording() ? "Stop" : "Record");
         recordButton.setToggleState (proc.isRecording(), juce::dontSendNotification);
+    }
     meterLevel = proc.getInputPeak();
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());

@@ -118,6 +118,11 @@ VrfxLookAndFeel::VrfxLookAndFeel()
 void VrfxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
     auto r = b.getLocalBounds().toFloat().reduced (1.0f);
+    if (! b.isEnabled()) // nothing to do yet: flat glass with light text, still easy to read
+    {
+        vrfx::fillGlass (g, r, 5.0f);
+        return;
+    }
     vrfx::fillChrome (g, r, 5.0f);
     if (b.getToggleState()) // latched on (Preview playing): a lit band along the bottom
     {
@@ -126,14 +131,13 @@ void VrfxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
     }
     if (down) { g.setColour (juce::Colours::black.withAlpha (0.25f)); g.fillRoundedRectangle (b.getLocalBounds().toFloat().reduced (1.0f), 5.0f); }
     else if (over) { g.setColour (juce::Colours::white.withAlpha (0.18f)); g.fillRoundedRectangle (b.getLocalBounds().toFloat().reduced (1.0f), 5.0f); }
-    if (! b.isEnabled()) { g.setColour (juce::Colour (0xff1a1d21).withAlpha (0.55f)); g.fillRoundedRectangle (b.getLocalBounds().toFloat().reduced (1.0f), 5.0f); }
     if (b.hasKeyboardFocus (false)) vrfx::drawFocus (g, b.getLocalBounds().toFloat(), 6.0f);
 }
 
 void VrfxLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
     g.setFont (getTextButtonFont (b, b.getHeight()));
-    g.setColour (b.findColour (juce::TextButton::textColourOffId).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.6f));
+    g.setColour (b.isEnabled() ? b.findColour (juce::TextButton::textColourOffId) : vrfx::textOnGlass.withAlpha (0.6f));
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (6, 2), juce::Justification::centred, 1);
 }
 
