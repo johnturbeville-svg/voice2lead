@@ -101,6 +101,21 @@ struct PreviewTest : juce::UnitTest
             expect (peak (out, 1.0, 1.5) < 1e-4f, "silent after the release");
         }
 
+        beginTest ("previewPlaysDrumHits");
+        {
+            v2l::PreviewSynth s;
+            s.setDrumNotes (36, 38, 42);
+            auto seq = note (36, 0.05, 0.11);
+            seq.addSequence (note (42, 0.4, 0.46), 0.0);
+            seq.updateMatchedPairs();
+            s.setSequence (seq, {}, -1);
+            s.start();
+            auto out = play (s, 0.8);
+            expect (peak (out, 0.05, 0.15) > 0.05f, "kick heard");
+            expect (peak (out, 0.4, 0.5) > 0.02f, "hat heard");
+            expect (peak (out, 0.25, 0.35) < 0.01f, "short hits");
+        }
+
         beginTest ("stopIsImmediate");
         {
             v2l::PreviewSynth s;

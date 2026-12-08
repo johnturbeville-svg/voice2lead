@@ -37,6 +37,23 @@ struct CurveTest : juce::UnitTest
     {
         const double a4 = 440.0;
 
+        beginTest ("borrowCurveSwapsOnlyTheSpan");
+        {
+            std::vector<v2l::CurvePoint> target { { 0, 100 }, { 100, 100 }, { 200, 100 }, { 300, 90 } };
+            const std::vector<v2l::CurvePoint> source { { 0, 30 }, { 150, 40 }, { 400, 50 } }; // recorded 50 samples later
+            v2l::borrowCurve (target, 100, 250, source, 50, 64);
+            // before 100: target; 100: source at 50 (30); 200: source 150 → 40; 250: back to the target (100); 300: target
+            const std::vector<std::pair<int64_t, int>> want { { 0, 100 }, { 100, 30 }, { 200, 40 }, { 250, 100 }, { 300, 90 } };
+            expectEquals ((int) target.size(), (int) want.size());
+            for (size_t i = 0; i < std::min (target.size(), want.size()); ++i)
+                expect (target[i].sample == want[i].first && target[i].value == want[i].second,
+                        juce::String (target[i].sample) + ":" + juce::String (target[i].value));
+
+            std::vector<v2l::CurvePoint> bend;
+            v2l::borrowCurve (bend, 0, 10, {}, 0, 0); // nothing to borrow: centred
+            expect (! bend.empty() && bend.front().value == 0);
+        }
+
         beginTest ("dynamicsInRangeAndThinned");
         {
             auto p = perform (synth::concat ({ synth::sine (a4, 0.4, sr, 0.5f), synth::sine (a4, 0.4, sr, 0.1f) }));

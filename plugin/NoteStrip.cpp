@@ -142,7 +142,9 @@ void NoteStrip::paint (juce::Graphics& g)
             g.setColour (juce::Colour (0xff4aa3df));
             g.drawRoundedRectangle (r.expanded (1.5f), 4.0f, 2.5f);
         }
-        juce::String label = juce::MidiMessage::getMidiNoteName (juce::jlimit (0, 127, n.midiPitch + offset), true, true, 4);
+        const int shown = juce::jlimit (0, 127, n.midiPitch + offset);
+        juce::String label = juce::MidiMessage::getMidiNoteName (shown, true, true, 4);
+        if (drumLabels) label = shown == drumLabels->kick ? "Kick" : shown == drumLabels->snare ? "Snare" : shown == drumLabels->hihat ? "Hat" : label;
         if (const juce::String tag = v2l::articulationTag (n.articulation); tag.isNotEmpty()) label << " " << tag;
         g.setColour (juce::Colours::black);
         g.drawText (label, r.reduced (3.0f, 0.0f), juce::Justification::centredLeft, false);
@@ -235,8 +237,12 @@ void NoteStrip::showMenu (int hit, int64_t sample)
     for (int a = 0; a < (int) v2l::Articulation::Count; ++a)
         articulations.addItem (100 + a, v2l::articulationName ((v2l::Articulation) a), ! selection.empty());
 
+    juce::PopupMenu takes;
+    for (int k = 0; k + 1 < numTakes; ++k) takes.addItem (200 + k, "Take " + juce::String (k + 1));
+
     juce::PopupMenu m;
     m.addSubMenu ("Articulation", articulations, ! selection.empty());
+    if (numTakes > 1) m.addSubMenu ("Use this phrase from", takes, hit >= 0);
     m.addItem (1, "Split here", hit >= 0);
     m.addItem (2, "Merge selected", selection.size() >= 2);
     m.addSeparator();
@@ -256,7 +262,15 @@ void NoteStrip::showMenu (int hit, int64_t sample)
                          if (choice == 1 && (hit >= (int) self->notes.size() || self->notes[(size_t) hit].startSample != hitStart)) return;
                          const auto n = self->notes;
                          const auto sel = self->selection;
-                         if (choice >= 100) self->edit (v2l::setArticulation (n, sel, (v2l::Articulation) (choice - 100)));
+                         if (choice >= 200)
+                         {
+                             if (self->onUseTake && hit >= 0 && hit < (int) n.size() && n[(size_t) hit].startSample == hitStart)
+                             {
+                                 self->lastEmitted.clear(); // the processor builds this edit: start the selection over
+                                 self->onUseTake (hit, choice - 200);
+                             }
+                         }
+                         else if (choice >= 100) self->edit (v2l::setArticulation (n, sel, (v2l::Articulation) (choice - 100)));
                          else if (choice == 1) self->edit (v2l::splitAt (n, hit, sample, minSamples));
                          else if (choice == 2) { self->selection.clear(); self->edit (v2l::mergeNotes (n, sel)); }
                          else if (choice == 3) self->edit (v2l::transpose (n, sel, 12));

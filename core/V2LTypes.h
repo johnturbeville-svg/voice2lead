@@ -30,22 +30,23 @@ struct PitchFrame
     float f0Hz;
     float confidence;
     float rmsDb;
+    float zcr; // zero crossings per sample over the 20 ms level window (high for "t", "s", hi-hats)
 };
 
 /** Session Horns style articulations. Order matters: it is the order of the default keyswitches. */
-enum class Articulation { NonVibrato, Vibrato, MarcatoLong, MarcatoMedium, Staccato, Staccatissimo, Rip, Grace, Fall, Count };
+enum class Articulation { NonVibrato, Vibrato, MarcatoLong, MarcatoMedium, Staccato, Staccatissimo, Rip, Grace, Fall, Growl, Count }; // new ones go last: saved projects store the index
 
 /** Name used as the JSON key in instrument profiles. */
 inline const char* articulationName (Articulation a)
 {
-    static const char* names[] = { "NonVibrato", "Vibrato", "MarcatoLong", "MarcatoMedium", "Staccato", "Staccatissimo", "Rip", "Grace", "Fall" };
+    static const char* names[] = { "NonVibrato", "Vibrato", "MarcatoLong", "MarcatoMedium", "Staccato", "Staccatissimo", "Rip", "Grace", "Fall", "Growl" };
     return a < Articulation::Count ? names[(int) a] : "";
 }
 
 /** Short label drawn on note bars ("" for plain sustain). */
 inline const char* articulationTag (Articulation a)
 {
-    static const char* tags[] = { "", "vib", "marc", "marc", "stac", "stacc", "rip", "grace", "fall" };
+    static const char* tags[] = { "", "vib", "marc", "marc", "stac", "stacc", "rip", "grace", "fall", "growl" };
     return a < Articulation::Count ? tags[(int) a] : "";
 }
 
@@ -68,5 +69,7 @@ struct Note
     Articulation articulation = Articulation::NonVibrato;
     float centsOff = 0; // sung pitch minus midiPitch, in cents (median over the note)
     bool slurredIn = false; // joined to the previous note with no new attack (played legato)
+    int curveTake = 0;       // comping: a note borrowed from a kept take (its id) plays that take's dynamics and bends,
+    int64_t curveOffset = 0; //          shifted by curveOffset samples; 0 = this take's own
 };
 } // namespace v2l

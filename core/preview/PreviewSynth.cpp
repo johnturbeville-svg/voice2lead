@@ -21,6 +21,13 @@ void PreviewSynth::handle (const juce::MidiMessage& m)
 {
     if (m.isNoteOn())
     {
+        if (const auto d = std::find (drums.begin(), drums.end(), m.getNoteNumber()); d != drums.end())
+        {
+            drumKind = (int) (d - drums.begin()); // a drum hit: separate one-shot voice
+            drumTime = 0;
+            drumVel = m.getVelocity() / 127.0;
+            return;
+        }
         if (std::find (keyswitches.begin(), keyswitches.end(), m.getNoteNumber()) != keyswitches.end())
         {
             lastKs = m.getNoteNumber(); // articulation change: silent
@@ -45,7 +52,8 @@ void PreviewSynth::render (float* out, int n, double sr)
     {
         time = phase = vibPhase = lowpass = env = 0;
         next = 0;
-        currentNote = lastKs = -1;
+        currentNote = lastKs = drumKind = -1;
+        drumTime = 1e9;
         gate = false;
         level = 100.0f / 127.0f;
         bendSemis = 0;
@@ -77,8 +85,19 @@ void PreviewSynth::render (float* out, int n, double sr)
             lowpass += (1.0 - std::exp (-2.0 * juce::MathConstants<double>::pi * cutoff / sr)) * (saw - lowpass);
             out[i] += (float) (0.25 * env * level * velocity * lowpass); // about -12 dB
         }
+        if (drumKind >= 0 && drumTime < 0.5)
+        {
+            noiseState ^= noiseState << 13; noiseState ^= noiseState >> 17; noiseState ^= noiseState << 5;
+            const double noise = (double) noiseState / 2147483648.0 - 1.0, t = drumTime, pi2 = 2.0 * juce::MathConstants<double>::pi;
+            double v = 0;
+            if (drumKind == 0) v = std::sin (pi2 * (50.0 * t + 70.0 * 0.03 * (1.0 - std::exp (-t / 0.03)))) * std::exp (-t / 0.05); // swept sine
+            else if (drumKind == 1) v = (0.6 * noise * std::exp (-t / 0.06) + 0.4 * std::sin (pi2 * 180.0 * t) * std::exp (-t / 0.04));
+            else { drumHp += 0.3 * (noise - drumHp); v = (noise - drumHp) * std::exp (-t / 0.02); }
+            out[i] += (float) (0.35 * drumVel * v);
+            drumTime += 1.0 / sr;
+        }
         time += 1.0 / sr;
-        if (time >= endTime && env <= 0.0) { playing = false; return; }
+        if (time >= endTime && env <= 0.0 && drumTime >= 0.5) { playing = false; return; }
     }
 }
 } // namespace v2l

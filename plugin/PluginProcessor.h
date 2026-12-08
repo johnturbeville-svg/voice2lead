@@ -9,6 +9,7 @@
 #include "edit/NoteHistory.h"
 #include "preview/PreviewSynth.h"
 #include "notation/MusicXml.h"
+#include "drums/Drums.h"
 #include "CaptureBuffer.h"
 #include <optional>
 
@@ -63,10 +64,17 @@ public:
     bool canUndo() const { return history.canUndo(); }
     bool canRedo() const { return history.canRedo(); }
     void restoreDetected();
+
+    // Comping (message thread): with Keep takes on, every take is kept (max 8; the newest is current).
+    int getNumTakes() const { return (int) kept.size(); }
+    void useTakeForPhrase (int noteIndex, int takeIndex); // one undoable edit
     const v2l::AnalysisResult& getResult() const { return result; }
     const v2l::Performance& getPerformance() const { return performance; }
     const v2l::InstrumentProfile& getProfile() const { return profile; }
     static juce::File getProfileFile();
+    static juce::File getDrumMapFile() { return getProfileFile().getSiblingFile ("DrumMap.json"); }
+    const v2l::DrumMap& getDrumMap() const { return drumMap; }
+    bool isDrumsMode() const { return params.getRawParameterValue ("mode")->load() > 0.5f; }
     juce::MidiFile makeClip() const; // what Drag MIDI and Save .mid write
     juce::String makeLeadSheet (bool tenorBb) const; // MusicXML, with the same feel as the clip
     v2l::ExportOptions exportOptions() const;
@@ -83,7 +91,16 @@ public:
     void handleAsyncUpdate() override;
 
 private:
-    struct Finished { v2l::AnalysisResult result; v2l::Performance performance; bool newTake = true; };
+    struct Settings // what a take's notes were made with
+    {
+        float sensitivity = -1; int root = 0, snap = 0; bool drums = false;
+        bool operator== (const Settings& o) const { return juce::exactlyEqual (sensitivity, o.sensitivity) && root == o.root && snap == o.snap && drums == o.drums; }
+    };
+    Settings currentSettings() const;
+    struct Finished { v2l::AnalysisResult result; v2l::Performance performance; Settings settings; bool newTake = true; };
+    struct Refreshed { int id; v2l::AnalysisResult result; Settings settings; v2l::Performance perf; };
+    void applyRefreshed();
+    void refreshCurves(); // caller holds dataLock
 
     void parameterChanged (const juce::String& id, float) override;
     void loadProfile();
@@ -109,6 +126,17 @@ private:
     v2l::Performance performance;
     std::optional<Finished> finished; // written by the worker, collected in handleAsyncUpdate
     v2l::InstrumentProfile profile;
+    v2l::DrumMap drumMap;
+    // Kept takes: written under dataLock on the message thread (applyResult, applyRefreshed, setStateInformation),
+    // so message-thread reads need no lock; getStateInformation (any thread) locks.
+    struct KeptTake { v2l::Take take; v2l::AnalysisResult result; Settings settings; v2l::Performance perf; int id = 0; };
+    std::vector<KeptTake> kept;
+    std::vector<Refreshed> refreshed;       // older takes re-mapped by the worker (guarded by dataLock)
+    std::vector<v2l::CurvePoint> ownDynamics, ownBend; // the current take's own curves, before borrowing
+    bool restoringTakes = false;
+    int nextKeptId = 1;
+    std::optional<int> restoringCurrentId;  // the reloaded current take's id, until its analysis lands
+    std::atomic<int> latestJob { 0 };
     v2l::NoteHistory history;              // performance.notes always mirrors history.current()
     v2l::Notes detectedNotes;              // the latest analysis, for "Restore detected take"
     std::optional<v2l::Notes> savedNotes;  // edited notes from a loaded project, applied on the first result

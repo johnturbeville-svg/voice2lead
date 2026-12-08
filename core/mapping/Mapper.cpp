@@ -22,6 +22,7 @@ Articulation availableOrFallback (Articulation a, const InstrumentProfile& p)
             case A::MarcatoLong:   a = has (A::MarcatoMedium, p) ? A::MarcatoMedium : A::NonVibrato; break;
             case A::MarcatoMedium: a = has (A::MarcatoLong, p) ? A::MarcatoLong : A::NonVibrato; break;
             case A::Rip:           a = A::Grace; break;
+            case A::Growl:         a = A::NonVibrato; break;
             case A::NonVibrato:    return A::NonVibrato; // nothing to fall back to: the KS is simply not sent
             default:               a = A::NonVibrato; break;
         }
@@ -40,6 +41,7 @@ Articulation chooseArticulation (const Note&, const Gesture& g, double lengthSec
         if (g.scoopCents < -200.0f) return A::Rip;
         if (g.scoopCents >= -150.0f && g.scoopCents <= -80.0f) return A::Grace;
         if (g.fallCents < -100.0f * (float) p.bendRangeSemitones) return A::Fall; // too big to bend: needs the Fall samples
+        if (g.growl) return A::Growl;
         if (g.vibrato) return A::Vibrato;
         if (g.accent && lengthSec >= 0.6) return A::MarcatoLong;
         if (g.accent && lengthSec >= 0.25) return A::MarcatoMedium;
@@ -110,11 +112,12 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
     return out;
 }
 
-Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p)
+Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p,
+                            const std::vector<float>& envelope)
 {
     Performance perf;
     perf.notes = notes;
-    perf.gestures = analyzeGestures (notes, frames, take.sampleRate);
+    perf.gestures = analyzeGestures (notes, frames, take.sampleRate, envelope);
     for (size_t i = 0; i < perf.notes.size(); ++i)
     {
         auto& n = perf.notes[i];
@@ -127,4 +130,27 @@ Performance mapPerformance (const std::vector<Note>& notes, const std::vector<Pi
     perf.bend = bendCurve (perf.notes, perf.gestures, frames, take.sampleRate, p);
     return perf;
 }
+void borrowCurve (std::vector<CurvePoint>& target, int64_t from, int64_t to,
+                  const std::vector<CurvePoint>& source, int64_t offset, int emptyValue)
+{
+    if (to <= from) return;
+    auto valueAt = [emptyValue] (const std::vector<CurvePoint>& c, int64_t s)
+    {
+        int v = c.empty() ? emptyValue : c.front().value;
+        for (auto& p : c) { if (p.sample > s) break; v = p.value; }
+        return v;
+    };
+    std::vector<CurvePoint> out;
+    for (auto& p : target) if (p.sample < from || p.sample > to) out.push_back (p);
+    out.push_back ({ from, valueAt (source, from - offset) });
+    for (auto p : source)
+    {
+        p.sample += offset;
+        if (p.sample > from && p.sample < to) out.push_back (p);
+    }
+    out.push_back ({ to, valueAt (target, to) });
+    std::stable_sort (out.begin(), out.end(), [] (const CurvePoint& a, const CurvePoint& b) { return a.sample < b.sample; });
+    target = std::move (out);
+}
+
 } // namespace v2l

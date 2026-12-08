@@ -62,11 +62,14 @@ struct Rig
         return buf.getMagnitude (0, 512);
     }
 
+    float amp = 0.5f, ampStep = 1.0f; // per block: ampStep < 1 fades the take out
+
     void recordTake (int blocks)
     {
         setArmed (true);
         head.playing = true;
-        for (int i = 0; i < blocks; ++i) block();
+        float a = amp;
+        for (int i = 0; i < blocks; ++i) { block (a); a *= ampStep; }
         head.playing = false;
         block();
     }
@@ -554,6 +557,64 @@ struct StorageTest : juce::UnitTest
             expect (tenor.contains ("Tenor Sax") && tenor.contains ("<step>B</step>"), "A3 concert is written B4 for tenor");
         }
 
+        beginTest ("drumsModeClipIsDrumNotes");
+        {
+            auto decay = [] (synth::Sig s, double tau) { for (size_t i = 0; i < s.size(); ++i) s[i] *= (float) std::exp (-(double) i / 44100 / tau); return s; };
+            auto kick = decay (synth::sine (60, 0.25, 44100, 0.8f), 0.08);
+            auto hat = synth::noise (0.1, 44100, 0.6f);
+            float lp = 0;
+            for (auto& x : hat) { lp += 0.2f * (x - lp); x -= lp; }
+            hat = decay (hat, 0.02);
+            auto wav = writeWav (synth::concat ({ synth::silence (0.05, 44100), kick, synth::silence (0.15, 44100), hat, synth::silence (0.2, 44100) }), 44100);
+            Rig rig;
+            rig.setParam ("mode", 1.0f); // Drums
+            rig.proc.loadAudioFile (wav);
+            rig.settle();
+            std::vector<int> pitches;
+            bool extras = false;
+            const auto clip = rig.proc.makeClip();
+            for (auto* e : *clip.getTrack (1))
+            {
+                if (e->message.isNoteOn()) pitches.push_back (e->message.getNoteNumber());
+                extras = extras || e->message.isController() || e->message.isPitchWheel();
+            }
+            expect (pitches == std::vector<int> { 36, 42 }, "kick then hat");
+            expect (! extras, "drum clips are plain notes");
+            expect (rig.proc.makeLeadSheet (false).isEmpty(), "no lead sheet for drums");
+            wav.deleteFile();
+        }
+
+        beginTest ("modeSwitchReanalyses");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            expectEquals (rig.proc.getPerformance().notes.at (0).midiPitch, 57);
+            rig.setParam ("mode", 1.0f);
+            rig.settle();
+            for (auto& n : rig.proc.getPerformance().notes) expect (n.midiPitch == 36 || n.midiPitch == 38 || n.midiPitch == 42);
+            rig.setParam ("mode", 0.0f);
+            rig.settle();
+            expectEquals (rig.proc.getPerformance().notes.at (0).midiPitch, 57);
+        }
+
+        beginTest ("growlNoteGetsGrowlKeyswitch");
+        {
+            auto s = synth::sine (220, 0.8, 44100, 0.5f);
+            for (size_t i = 0; i < s.size(); ++i) s[i] *= (float) ((1.0 + 0.6 * std::sin (synth::twoPi * 30.0 * (double) i / 44100)) / 1.6);
+            auto wav = writeWav (s, 44100);
+            Rig rig;
+            rig.proc.loadAudioFile (wav);
+            rig.settle();
+            expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].articulation == v2l::Articulation::Growl);
+            const int ks = rig.proc.getProfile().keyswitch[(size_t) v2l::Articulation::Growl];
+            bool sawKs = false;
+            const auto clip = rig.proc.makeClip();
+            for (auto* e : *clip.getTrack (1)) sawKs = sawKs || (e->message.isNoteOn() && e->message.getNoteNumber() == ks);
+            expect (sawKs, "growl keyswitch " + juce::String (ks));
+            wav.deleteFile();
+        }
+
         beginTest ("importsMp3");
         {
             Rig rig;
@@ -565,6 +626,162 @@ struct StorageTest : juce::UnitTest
 };
 
 static StorageTest storageTest;
+struct CompTest : juce::UnitTest
+{
+    CompTest() : juce::UnitTest ("Comping", "v2l-plugin") {}
+
+    static void take (Rig& rig, double hz)
+    {
+        rig.hz = hz;
+        rig.head.ppq = 0; // each pass records the same bars
+        rig.recordTake (100);
+        rig.settle();
+    }
+
+    static int pitch0 (Rig& rig) { return rig.proc.getPerformance().notes.empty() ? -1 : rig.proc.getPerformance().notes[0].midiPitch; }
+
+    void runTest() override
+    {
+        beginTest ("offReplacesAsBefore");
+        {
+            Rig rig;
+            take (rig, 220);
+            take (rig, 330);
+            expectEquals (rig.proc.getNumTakes(), 1);
+        }
+
+        beginTest ("keepsTakesWhenOn");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220);
+            take (rig, 330);
+            expectEquals (rig.proc.getNumTakes(), 2);
+            expectEquals (pitch0 (rig), 64, "the newest take is current");
+            expect (rig.proc.getStatus().contains ("take 2 of 2"), rig.proc.getStatus());
+        }
+
+        beginTest ("savingDuringAnalysisKeepsEveryTake");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220);
+            take (rig, 330);
+            rig.hz = 262; rig.head.ppq = 0;
+            rig.recordTake (100);
+            rig.proc.handleUpdateNowIfNeeded(); // the third take's analysis starts; its result isn't in yet
+            juce::MemoryBlock saved;
+            rig.proc.getStateInformation (saved);
+
+            Rig loaded;
+            loaded.setParam ("keepTakes", 1.0f);
+            loaded.proc.setStateInformation (saved.getData(), (int) saved.getSize());
+            juce::MemoryBlock again; // the host asks for state again before the reload's analysis lands
+            loaded.proc.getStateInformation (again);
+            loaded.settle();
+            expectEquals (loaded.proc.getNumTakes(), 3, "saved mid-analysis");
+
+            Rig third;
+            third.proc.setStateInformation (again.getData(), (int) again.getSize());
+            third.settle();
+            expectEquals (third.proc.getNumTakes(), 3, "saved before the reload's analysis landed");
+        }
+
+        beginTest ("olderTakesFollowTheSnap");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220); // A3
+            take (rig, 330); // E4
+            rig.setParam ("snapRoot", 0.0f);
+            rig.setParam ("snapType", (float) (int) v2l::SnapType::ChordMajor); // C E G
+            rig.settle();
+            for (int i = 0; i < 300 && rig.proc.getStatus().contains ("Analyzing"); ++i) { juce::Thread::sleep (10); rig.settle(); }
+            juce::Thread::sleep (300); // older takes are refreshed after the current one
+            rig.settle();
+            rig.proc.handleUpdateNowIfNeeded();
+            rig.proc.useTakeForPhrase (0, 0);
+            const int p = pitch0 (rig);
+            expect (p >= 0 && (p % 12 == 0 || p % 12 == 4 || p % 12 == 7), "take 1's A3 snapped into C major: " + juce::String (p));
+        }
+
+        beginTest ("compedPhraseBorrowsItsTakesDynamics");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            rig.ampStep = 0.97f;
+            take (rig, 220); // fades out over the take
+            rig.ampStep = 1.0f;
+            take (rig, 220); // steady
+            auto minDynamics = [&rig]
+            {
+                auto& p = rig.proc.getPerformance();
+                int lo = 127;
+                if (p.notes.empty()) return -1;
+                for (auto& c : p.dynamics)
+                    if (c.sample >= p.notes.front().startSample && c.sample < p.notes.back().endSample) lo = std::min (lo, c.value);
+                return lo;
+            };
+            const int before = minDynamics();
+            rig.proc.useTakeForPhrase (0, 0);
+            const int after = minDynamics();
+            expect (before > 110 && after < 100, "steady " + juce::String (before) + ", borrowed fade " + juce::String (after));
+            rig.proc.undo();
+            expect (minDynamics() > 110, "undo restores the current take's dynamics");
+        }
+
+        beginTest ("drumsStatusCountsHits");
+        {
+            Rig rig;
+            rig.setParam ("mode", 1.0f);
+            rig.recordTake (100);
+            rig.settle();
+            const auto st = rig.proc.getStatus();
+            expect (st.contains ("hit") && ! st.contains ("No pitch") && ! st.contains ("keyswitches"), st);
+        }
+
+        beginTest ("keepsAtMostEightTakes");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            for (int i = 0; i < 9; ++i) take (rig, 220);
+            expectEquals (rig.proc.getNumTakes(), 8);
+        }
+
+        beginTest ("useTakeForPhraseIsUndoable");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220); // take 1: A3 (57)
+            take (rig, 330); // take 2: E4 (64), current
+            rig.proc.useTakeForPhrase (0, 0);
+            expectEquals (pitch0 (rig), 57, "phrase taken from take 1");
+            expect (rig.proc.undo());
+            expectEquals (pitch0 (rig), 64);
+        }
+
+        beginTest ("takesSurviveSaveAndReload");
+        {
+            juce::MemoryBlock state;
+            {
+                Rig rig;
+                rig.setParam ("keepTakes", 1.0f);
+                take (rig, 220);
+                take (rig, 330);
+                rig.proc.getStateInformation (state);
+            }
+            Rig rig2;
+            rig2.proc.setStateInformation (state.getData(), (int) state.getSize());
+            rig2.settle();
+            expectEquals (rig2.proc.getNumTakes(), 2);
+            expectEquals (pitch0 (rig2), 64);
+            rig2.proc.useTakeForPhrase (0, 0);
+            expectEquals (pitch0 (rig2), 57, "older take's notes reloaded");
+        }
+    }
+};
+
 static ProcessorTest processorTest;
+static CompTest compTest;
 static EditsTest editsTest;
 static ClipTest clipTest;
