@@ -18,5 +18,5 @@ Open Voice2Lead in FL Studio (and the Standalone) and check:
 
 ## Colours that mean something
 - [ ] **Arm** lights red when armed; **Notes only** and **Keep takes** light green when on.
-- [ ] **Drag MIDI** shows a green band once there's a clip to drag, and **Preview** shows one while it plays.
+- [ ] **Drag MIDI** shows a green band once there's a clip to drag, and **Preview** shows one while it plays. In the Standalone, **Record** shows a red band while recording.
 - [ ] The input meter is green and turns red when the mic clips.

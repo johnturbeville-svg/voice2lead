@@ -15,6 +15,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
         s->setWantsKeyboardFocus (true); // Tab reaches them; the arrow keys turn them
     addAndMakeVisible (logoBar);
     armButton.setColour (juce::ToggleButton::tickColourId, vrfx::ledRec);
+    recordButton.setColour (juce::TextButton::buttonOnColourId, vrfx::ledRec);
 
     if (proc.isStandalone())
     {
@@ -170,6 +171,7 @@ void Voice2LeadEditor::timerCallback()
     status.setText (proc.getStatus(), juce::dontSendNotification);
     if (proc.isStandalone())
         recordButton.setButtonText (proc.isRecording() ? "Stop" : "Record");
+        recordButton.setToggleState (proc.isRecording(), juce::dontSendNotification);
     meterLevel = proc.getInputPeak();
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());
@@ -178,6 +180,7 @@ void Voice2LeadEditor::timerCallback()
     const bool drums = proc.isDrumsMode();
     leadSheetButton.setEnabled (! drums && ! proc.getPerformance().notes.empty());
     for (auto* c : { (juce::Component*) &keyBox, (juce::Component*) &snapBox, (juce::Component*) &notesOnlyButton }) c->setEnabled (! drums);
+    previewButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
     previewButton.setButtonText (proc.isPreviewing() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x96\xb6 Preview"));
     repaint (meterArea);
 }

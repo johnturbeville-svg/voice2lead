@@ -102,6 +102,7 @@ VrfxLookAndFeel::VrfxLookAndFeel()
     setColour (juce::TextButton::textColourOnId, textOnChrome);
     setColour (juce::ToggleButton::textColourId, textOnGlass);
     setColour (juce::ToggleButton::tickColourId, ledOn);
+    setColour (juce::TextButton::buttonOnColourId, ledOn); // the lit band on a latched button
     setColour (juce::ComboBox::textColourId, textOnGlass);
     setColour (juce::ComboBox::arrowColourId, juce::Colour (0xffc9d1d9));
     setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff15181c));
@@ -120,7 +121,7 @@ void VrfxLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, 
     vrfx::fillChrome (g, r, 5.0f);
     if (b.getToggleState()) // latched on (Preview playing): a lit band along the bottom
     {
-        g.setColour (vrfx::ledOn.withAlpha (0.85f));
+        g.setColour (b.findColour (juce::TextButton::buttonOnColourId).withAlpha (0.85f));
         g.fillRoundedRectangle (r.removeFromBottom (5.0f).reduced (6.0f, 1.0f), 2.0f);
     }
     if (down) { g.setColour (juce::Colours::black.withAlpha (0.25f)); g.fillRoundedRectangle (b.getLocalBounds().toFloat().reduced (1.0f), 5.0f); }
