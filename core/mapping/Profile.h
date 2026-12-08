@@ -21,6 +21,19 @@ struct InstrumentProfile
 };
 
 InstrumentProfile soloTenorDefault();
+
+/** Session Horns Pro's solo instruments (Trumpet 1 and 2 share a profile). New ones go last: projects store the index. */
+enum class Instrument { TenorSax, Trumpet, MuteTrumpet, Flugelhorn, TenorTrombone, BassTrombone, Tuba, Count };
+const char* instrumentName (Instrument);
+/** Tenor Sax is John's confirmed layout. The others start from the same slots, unconfirmed, with their own range. */
+InstrumentProfile defaultProfile (Instrument);
+
+/** Kontakt's Session Horns keyswitch panel: 9 slots, C-1 (MIDI 12) up to G#-1 (MIDI 20). */
+constexpr int numSlots = 9, firstSlotNote = 12;
+/** The articulation on a slot, or Articulation::Count when the slot is empty. */
+Articulation slotArticulation (const InstrumentProfile& p, int slot);
+/** Puts a on the slot (Count = empty). An articulation lives on one slot only, so it leaves any other one. */
+void setSlotArticulation (InstrumentProfile& p, int slot, Articulation a);
 juce::String profileToJson (const InstrumentProfile&);
 
 /** Returns false if json isn't a JSON object (out unchanged). Missing fields keep out's current values.

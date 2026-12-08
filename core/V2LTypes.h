@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 namespace v2l
@@ -34,19 +35,35 @@ struct PitchFrame
 };
 
 /** Session Horns style articulations. Order matters: it is the order of the default keyswitches. */
-enum class Articulation { NonVibrato, Vibrato, MarcatoLong, MarcatoMedium, Staccato, Staccatissimo, Rip, Grace, Fall, Growl, Count }; // new ones go last: saved projects store the index
+enum class Articulation { NonVibrato, Vibrato, MarcatoLong, MarcatoMedium, Staccato, Staccatissimo, Rip, Grace, Fall, Growl,
+                          GraceVibrato, GrowlVibrato, FoPiCre2Beat, FoPiCre4Beat, TrillSemi, TrillWhole,
+                          Count }; // new ones go last: saved projects store the index
 
 /** Name used as the JSON key in instrument profiles. */
 inline const char* articulationName (Articulation a)
 {
-    static const char* names[] = { "NonVibrato", "Vibrato", "MarcatoLong", "MarcatoMedium", "Staccato", "Staccatissimo", "Rip", "Grace", "Fall", "Growl" };
+    static const char* names[] = { "NonVibrato", "Vibrato", "MarcatoLong", "MarcatoMedium", "Staccato", "Staccatissimo", "Rip", "Grace", "Fall", "Growl",
+                                   "GraceVibrato", "GrowlVibrato", "FoPiCre2Beat", "FoPiCre4Beat", "SaxTrillSemi", "SaxTrillWhole" };
+    static_assert (std::size (names) == (size_t) Articulation::Count);
     return a < Articulation::Count ? names[(int) a] : "";
+}
+
+/** The name Kontakt's Session Horns keyswitch menu shows. */
+inline const char* articulationLabel (Articulation a)
+{
+    static const char* labels[] = { "Non Vibrato", "Vibrato", "Marcato Long", "Marcato Medium", "Staccato", "Staccatissimo", "Rips", "Grace",
+                                    "Fall (pitch bend)", "Growl", "Grace Vibrato", "Growl Vibrato", "FoPiCre 2Beat", "FoPiCre 4Beat",
+                                    "Sax Trill Semi", "Sax Trill Whole" };
+    static_assert (std::size (labels) == (size_t) Articulation::Count);
+    return a < Articulation::Count ? labels[(int) a] : "";
 }
 
 /** Short label drawn on note bars ("" for plain sustain). */
 inline const char* articulationTag (Articulation a)
 {
-    static const char* tags[] = { "", "vib", "marc", "marc", "stac", "stacc", "rip", "grace", "fall", "growl" };
+    static const char* tags[] = { "", "vib", "marc", "marc", "stac", "stacc", "rip", "grace", "fall", "growl",
+                                  "grace vib", "growl vib", "fp<", "fp<", "tr", "tr" };
+    static_assert (std::size (tags) == (size_t) Articulation::Count);
     return a < Articulation::Count ? tags[(int) a] : "";
 }
 

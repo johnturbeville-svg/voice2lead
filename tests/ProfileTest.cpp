@@ -17,6 +17,8 @@ struct ProfileTest : juce::UnitTest
             expect (p.confirmed);
             expectEquals (ks (p, Articulation::NonVibrato), 12);    // C-1
             expectEquals (ks (p, Articulation::Vibrato), 13);       // C#-1
+            expectEquals (ks (p, Articulation::FoPiCre2Beat), 14);  // D-1
+            expectEquals (ks (p, Articulation::GraceVibrato), 16);  // E-1
             expectEquals (ks (p, Articulation::Grace), 15);         // D#-1
             expectEquals (ks (p, Articulation::Growl), 17);         // F-1
             expectEquals (ks (p, Articulation::Staccato), 18);      // F#-1
@@ -74,6 +76,34 @@ struct ProfileTest : juce::UnitTest
             expectEquals (q.bendRangeSemitones, 2);
             for (auto* key : { "Vibrato", "Staccato", "Rip", "bendRangeSemitones" })
                 expect (warnings.joinIntoString (" ").contains (key), juce::String ("warns about ") + key);
+        }
+
+        beginTest ("otherInstruments");
+        {
+            const auto tuba = v2l::defaultProfile (v2l::Instrument::Tuba);
+            expect (! tuba.confirmed, "only the tenor has been checked against Kontakt");
+            expect (tuba.name == "Tuba");
+            expect (tuba.highNote < 64 && tuba.lowNote < 30, "tuba sits low");
+            const auto trumpet = v2l::defaultProfile (v2l::Instrument::Trumpet);
+            expect (trumpet.lowNote > 44 && trumpet.highNote > 76, "trumpet sits above the tenor");
+            expectEquals (ks (trumpet, Articulation::Vibrato), 13, "same slots as the tenor to start");
+            expect (v2l::defaultProfile (v2l::Instrument::TenorSax).confirmed);
+        }
+
+        beginTest ("slots");
+        {
+            auto p = v2l::soloTenorDefault();
+            expect (v2l::slotArticulation (p, 0) == Articulation::NonVibrato);
+            expect (v2l::slotArticulation (p, 8) == Articulation::MarcatoMedium);
+            v2l::setSlotArticulation (p, 8, Articulation::Staccatissimo); // G#-1: Marcato Medium → Staccatissimo
+            expectEquals (ks (p, Articulation::Staccatissimo), 20);
+            expectEquals (ks (p, Articulation::MarcatoMedium), -1);
+            v2l::setSlotArticulation (p, 0, Articulation::Vibrato); // moves Vibrato from C#-1 to C-1
+            expectEquals (ks (p, Articulation::Vibrato), 12);
+            expectEquals (ks (p, Articulation::NonVibrato), -1);
+            expect (v2l::slotArticulation (p, 1) == Articulation::Count, "C#-1 is now empty");
+            v2l::setSlotArticulation (p, 2, Articulation::Count);
+            expectEquals (ks (p, Articulation::FoPiCre2Beat), -1);
         }
 
         beginTest ("unavailableArticulation");

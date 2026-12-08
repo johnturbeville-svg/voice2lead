@@ -6,6 +6,72 @@ namespace
 const juce::Colour panel (0xff1b2026);
 
 juce::FontOptions labelFont (float size = 17.0f) { return juce::FontOptions (size, juce::Font::bold); }
+
+/** Mirrors Kontakt's Session Horns KEYSWITCHES panel: 3 x 3 slots, C-1 to G#-1, each with the same menu as Kontakt. */
+class KeyswitchPanel : public juce::Component
+{
+public:
+    explicit KeyswitchPanel (Voice2LeadProcessor& p) : proc (p)
+    {
+        using A = v2l::Articulation;
+        // Kontakt's menu order. Fall isn't a Session Horns articulation (Voice2Lead bends it instead).
+        const A order[] = { A::NonVibrato, A::Vibrato, A::MarcatoLong, A::MarcatoMedium, A::Staccato, A::Staccatissimo, A::Rip, A::Grace,
+                            A::GraceVibrato, A::FoPiCre2Beat, A::FoPiCre4Beat, A::Growl, A::GrowlVibrato, A::TrillSemi, A::TrillWhole };
+        addAndMakeVisible (title);
+        title.setFont (labelFont (17.0f));
+        title.setJustificationType (juce::Justification::centredLeft);
+        for (int s = 0; s < v2l::numSlots; ++s)
+        {
+            auto& slot = slots[(size_t) s];
+            slot.note.setText (juce::MidiMessage::getMidiNoteName (v2l::firstSlotNote + s, true, true, 3), juce::dontSendNotification); // Kontakt names: C-1
+            slot.note.setFont (labelFont (16.0f));
+            for (auto a : order) slot.box.addItem (v2l::articulationLabel (a), (int) a + 1);
+            slot.box.addItem ("Empty", emptyId);
+            const auto current = proc.getSlot (s);
+            slot.box.setSelectedId (current < A::Count ? (int) current + 1 : emptyId, juce::dontSendNotification);
+            slot.box.setTitle ("Keyswitch " + slot.note.getText());
+            slot.box.onChange = [this, s]
+            {
+                const int id = slots[(size_t) s].box.getSelectedId();
+                proc.setSlot (s, id == emptyId ? A::Count : (A) (id - 1));
+                for (int k = 0; k < v2l::numSlots; ++k) // an articulation can only be on one slot: show where it moved from
+                {
+                    const auto a = proc.getSlot (k);
+                    slots[(size_t) k].box.setSelectedId (a < A::Count ? (int) a + 1 : emptyId, juce::dontSendNotification);
+                }
+            };
+            addAndMakeVisible (slot.note);
+            addAndMakeVisible (slot.box);
+        }
+        addAndMakeVisible (fileButton);
+        fileButton.onClick = [this] { proc.currentProfileFile().revealToUser(); };
+        title.setText (juce::String (v2l::instrumentName (proc.getInstrument())) + " keyswitches: set these the same as Kontakt's KEYSWITCHES panel",
+                       juce::dontSendNotification);
+        setSize (3 * 250 + 20, 40 + 3 * 44 + 50);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10);
+        title.setBounds (r.removeFromTop (34));
+        fileButton.setBounds (r.removeFromBottom (40).removeFromRight (170).reduced (2));
+        const int colW = r.getWidth() / 3;
+        for (int s = 0; s < v2l::numSlots; ++s) // Kontakt fills columns top to bottom
+        {
+            auto cell = juce::Rectangle<int> (r.getX() + (s / 3) * colW, r.getY() + (s % 3) * 44, colW, 44).reduced (4, 4);
+            slots[(size_t) s].note.setBounds (cell.removeFromLeft (52));
+            slots[(size_t) s].box.setBounds (cell);
+        }
+    }
+
+private:
+    static constexpr int emptyId = 1000;
+    struct Slot { juce::Label note; juce::ComboBox box; };
+    Voice2LeadProcessor& proc;
+    juce::Label title;
+    std::array<Slot, (size_t) v2l::numSlots> slots;
+    juce::TextButton fileButton { "Show profile file" };
+};
 } // namespace
 
 Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEditor (p), proc (p)
@@ -17,7 +83,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     // Tab goes panel by panel, top to bottom inside each; a mouse click doesn't leave a focus ring behind.
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &recordButton, &armButton, &loadButton, &modeBox, &sensitivity, &offset, &keyBox, &snapBox,
+             &recordButton, &armButton, &loadButton, &instrumentBox, &modeBox, &sensitivity, &offset, &styleBox, &keyBox, &snapBox,
              &notesOnlyButton, &profileButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
              &previewButton, &undoButton, &redoButton, &restoreButton, &saveButton, &leadSheetButton })
     {
@@ -43,6 +109,12 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
         armAttach = std::make_unique<Attach::ButtonAttachment> (proc.params, "armed", armButton);
         armButton.setTooltip ("Start recording when you press Play in FL, and stop when FL stops");
     }
+
+    addAndMakeVisible (instrumentBox);
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.params.getParameter ("instrument")))
+        instrumentBox.addItemList (choice->choices, 1);
+    instrumentAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "instrument", instrumentBox);
+    instrumentBox.setTooltip ("Which Session Horns Pro solo instrument plays the clip: sets its keyswitches and range");
 
     addAndMakeVisible (modeBox);
     modeBox.addItemList ({ "Lead", "Drums" }, 1);
@@ -84,6 +156,15 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
         if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.params.getParameter (id)))
             box->addItemList (choice->choices, 1);
     }
+    // Style: not attached, so reopening a project never re-applies a preset over your own Feel and Snap settings.
+    addAndMakeVisible (styleBox);
+    addAndMakeVisible (styleLabel);
+    styleLabel.setFont (labelFont (16.0f));
+    for (int i = 0; i < (int) v2l::Style::Count; ++i) styleBox.addItem (v2l::styleName ((v2l::Style) i), i + 1);
+    styleBox.setSelectedId ((int) proc.getStyle() + 1, juce::dontSendNotification);
+    styleBox.setTitle ("Style");
+    styleBox.setTooltip ("One click sets the feel, swing and snap scale for the style, and how notes are articulated. Set Key yourself.");
+    styleBox.onChange = [this] { proc.applyStyle ((v2l::Style) (styleBox.getSelectedId() - 1)); };
     keyAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "snapRoot", keyBox);
     snapAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "snapType", snapBox);
     snapBox.setTooltip ("Pull every note onto a scale or onto a chord's tones (Off = exactly what you sang)");
@@ -118,8 +199,13 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     notesOnlyAttach = std::make_unique<Attach::ButtonAttachment> (proc.params, "notesOnly", notesOnlyButton);
     notesOnlyButton.setTooltip ("Drag plain notes only: no keyswitches, dynamics or bends");
     addAndMakeVisible (profileButton);
-    profileButton.setTooltip ("Show the keyswitch profile file (edit it to match your Session Horns Pro keyswitches)");
-    profileButton.onClick = [] { Voice2LeadProcessor::getProfileFile().revealToUser(); };
+    profileButton.setTooltip ("Match Voice2Lead's keyswitches to your Session Horns Pro keyswitch panel");
+    profileButton.onClick = [this]
+    {
+        // Inside the plugin window, so it inherits the look and goes away with the editor.
+        keyswitchBox = &juce::CallOutBox::launchAsynchronously (std::make_unique<KeyswitchPanel> (proc),
+                                                                getLocalArea (&profileButton, profileButton.getLocalBounds()), this);
+    };
 
     addAndMakeVisible (noteStrip);
     noteStrip.onEdit = [this] (v2l::Notes n) { proc.applyEdit (std::move (n)); };
@@ -157,14 +243,15 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     refreshFromResult();
 
     setResizable (true, true);
-    setResizeLimits (1160, 380, 2000, 1000);
-    setSize (1180, 440);
+    setResizeLimits (1190, 380, 2000, 1000);
+    setSize (1210, 440);
     startTimerHz (30);
 }
 
 Voice2LeadEditor::~Voice2LeadEditor()
 {
     juce::PopupMenu::dismissAllActiveMenus(); // open menus use our look: close them before it goes
+    if (keyswitchBox != nullptr) keyswitchBox->dismiss();
     setLookAndFeel (nullptr);
     proc.onNotesChanged = nullptr;
 }
@@ -173,6 +260,8 @@ void Voice2LeadEditor::refreshFromResult()
 {
     noteStrip.setDrumLabels (proc.isDrumsMode() ? &proc.getDrumMap() : nullptr);
     noteStrip.numTakes = proc.getNumTakes();
+    noteStrip.lowNote = proc.getProfile().lowNote;
+    noteStrip.highNote = proc.getProfile().highNote;
     noteStrip.setNotes (proc.getTake(), proc.getPerformance().notes, proc.getTakeId());
     const bool hasNotes = ! proc.getPerformance().notes.empty();
     dragHandle.setEnabled (hasNotes);
@@ -186,13 +275,16 @@ void Voice2LeadEditor::timerCallback()
     recordButton.setButtonText (proc.isRecording() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x97\x8f Record"));
     recordButton.setToggleState (proc.isRecording(), juce::dontSendNotification);
     meterLevel = proc.getInputPeak();
+    styleBox.setSelectedId ((int) proc.getStyle() + 1, juce::dontSendNotification); // follows automation and project reloads
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());
     restoreButton.setEnabled (! proc.getTake().audio.empty());
     previewButton.setEnabled (! proc.getPerformance().notes.empty());
     const bool drums = proc.isDrumsMode();
     leadSheetButton.setEnabled (! drums && ! proc.getPerformance().notes.empty());
-    for (auto* c : { (juce::Component*) &keyBox, (juce::Component*) &snapBox, (juce::Component*) &notesOnlyButton }) c->setEnabled (! drums);
+    for (auto* c : { (juce::Component*) &keyBox, (juce::Component*) &snapBox, (juce::Component*) &notesOnlyButton, (juce::Component*) &instrumentBox,
+                     (juce::Component*) &styleBox })
+        c->setEnabled (! drums);
     previewButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
     previewButton.setButtonText (proc.isPreviewing() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x96\xb6 Preview"));
     repaint (meterArea);
@@ -290,14 +382,15 @@ void Voice2LeadEditor::resized()
         return g.reduced (8, 8);
     };
 
-    auto input = group (472);
+    auto input = group (502);
     auto recordCol = input.removeFromLeft (130);
     if (! proc.isStandalone()) armButton.setBounds (recordCol.removeFromBottom (40).reduced (0, 3));
     recordButton.setBounds (recordCol.reduced (0, 2)); // the big one: what you press first
     input.removeFromLeft (8);
-    auto first = input.removeFromLeft (110);
+    auto first = input.removeFromLeft (140);
     loadButton.setBounds (first.removeFromTop (38).reduced (0, 2));
-    modeBox.setBounds (first.removeFromTop (36).reduced (0, 3));
+    instrumentBox.setBounds (first.removeFromTop (37).reduced (0, 3));
+    modeBox.setBounds (first.removeFromTop (37).reduced (0, 3));
     input.removeFromLeft (12);
     for (auto [s, l] : { std::pair { &sensitivity, &sensitivityLabel }, std::pair { &offset, &offsetLabel } })
     {
@@ -308,9 +401,9 @@ void Voice2LeadEditor::resized()
     meterArea = input.removeFromLeft (22).withTrimmedLeft (4).reduced (0, 4);
 
     auto keyCol = group (190);
-    for (auto [box, label] : { std::pair { &keyBox, &keyLabel }, std::pair { &snapBox, &snapLabel } })
+    for (auto [box, label] : { std::pair { &styleBox, &styleLabel }, std::pair { &keyBox, &keyLabel }, std::pair { &snapBox, &snapLabel } })
     {
-        auto row = keyCol.removeFromTop (40).reduced (0, 3);
+        auto row = keyCol.removeFromTop (37).reduced (0, 2);
         label->setBounds (row.removeFromLeft (50));
         box->setBounds (row);
     }

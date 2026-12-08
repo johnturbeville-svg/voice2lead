@@ -38,6 +38,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
              std::make_unique<AudioParameterChoice> (ParameterID { "feelGrid", 1 }, "Feel grid", feelNames(), 0),
              std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Mode", StringArray { "Lead", "Drums" }, 0),
              std::make_unique<AudioParameterBool> (ParameterID { "keepTakes", 1 }, "Keep takes", false),
+             std::make_unique<AudioParameterChoice> (ParameterID { "style", 1 }, "Style", [] {
+                 StringArray names;
+                 for (int i = 0; i < (int) v2l::Style::Count; ++i) names.add (v2l::styleName ((v2l::Style) i));
+                 return names; }(), 0),
+             std::make_unique<AudioParameterChoice> (ParameterID { "instrument", 1 }, "Instrument", [] {
+                 StringArray names;
+                 for (int i = 0; i < (int) v2l::Instrument::Count; ++i) names.add (v2l::instrumentName ((v2l::Instrument) i));
+                 return names; }(), 0),
              std::make_unique<AudioParameterFloat> (ParameterID { "feelStrength", 1 }, "Feel strength",
                                                     NormalisableRange<float> (0.0f, 100.0f, 1.0f), 75.0f),
              std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing",
@@ -52,19 +60,36 @@ Voice2LeadProcessor::Voice2LeadProcessor()
       params (*this, nullptr, "Params", makeLayout())
 {
     loadProfile();
-    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode" }) params.addParameterListener (id, this);
+    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode", "instrument", "style" }) params.addParameterListener (id, this);
 }
 
-juce::File Voice2LeadProcessor::getProfileFile()
+juce::File Voice2LeadProcessor::getProfileFile (v2l::Instrument i)
 {
+    const juce::String name = i == v2l::Instrument::TenorSax ? juce::String ("SoloTenorSax") // the original file name
+                                                             : juce::String (v2l::instrumentName (i)).removeCharacters (" ");
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-        .getChildFile ("VR.FX").getChildFile ("Voice2Lead").getChildFile ("SoloTenorSax.json");
+        .getChildFile ("VR.FX").getChildFile ("Voice2Lead").getChildFile (name + ".json");
+}
+
+v2l::Instrument Voice2LeadProcessor::selectedInstrument() const
+{
+    return (v2l::Instrument) juce::jlimit (0, (int) v2l::Instrument::Count - 1, (int) params.getRawParameterValue ("instrument")->load());
+}
+
+int Voice2LeadProcessor::countOutOfRange() const
+{
+    if (isDrumsMode()) return 0;
+    int n = 0;
+    for (auto& note : performance.notes) n += note.midiPitch < profile.lowNote || note.midiPitch > profile.highNote ? 1 : 0;
+    return n;
 }
 
 void Voice2LeadProcessor::loadProfile()
 {
-    profile = v2l::soloTenorDefault();
-    const auto file = getProfileFile();
+    loadedInstrument = selectedInstrument();
+    profile = v2l::defaultProfile (loadedInstrument);
+    profileNotice = {};
+    const auto file = getProfileFile (loadedInstrument);
     if (! file.existsAsFile())
     {
         file.getParentDirectory().createDirectory();
@@ -81,7 +106,7 @@ void Voice2LeadProcessor::loadProfile()
     juce::StringArray bad;
     if (! v2l::profileFromJson (file.loadFileAsString(), profile, &bad))
         profileNotice = "Profile file unreadable: using defaults.";
-    else if (! profile.confirmed) // written before the keyswitches were read off John's Kontakt: replace it, keep a copy
+    else if (! profile.confirmed && loadedInstrument == v2l::Instrument::TenorSax) // the placeholder from before John's Kontakt was read: replace it, keep a copy
     {
         file.copyFileTo (file.getSiblingFile ("SoloTenorSax.old.json"));
         profile = v2l::soloTenorDefault();
@@ -128,7 +153,7 @@ v2l::ExportOptions Voice2LeadProcessor::exportOptions() const
 
 Voice2LeadProcessor::~Voice2LeadProcessor()
 {
-    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode" }) params.removeParameterListener (id, this);
+    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode", "instrument", "style" }) params.removeParameterListener (id, this);
     pool.removeAllJobs (true, 30000); // the worker writes into this object; let it finish first
     cancelPendingUpdate();
 }
@@ -300,7 +325,11 @@ void Voice2LeadProcessor::handleAsyncUpdate()
         startAnalysis (std::move (t), true);
     }
 
-    if (reanalyseRequested.exchange (false)) reanalyzeNotes();
+    if (reanalyseRequested.exchange (false))
+    {
+        if (selectedInstrument() != loadedInstrument) { loadProfile(); ++profileVersion; } // other horn: its own keyswitches and range
+        reanalyzeNotes();
+    }
 
     std::optional<Finished> done;
     {
@@ -353,7 +382,7 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
                 p.notes = v2l::drumNotes (v2l::detectDrums (tk, r), map, tk.sampleRate); // beatbox → drum hits
             else
             {
-                p = v2l::mapPerformance (r.notes, r.frames, tk, prof, r.envelope);
+                p = v2l::mapPerformance (r.notes, r.frames, tk, prof, r.envelope, (v2l::Style) settings.style);
                 v2l::snapNotes (p.notes, settings.root, (v2l::SnapType) settings.snap); // after mapping: gestures and bends stay relative to the sung pitch
             }
             return p;
@@ -434,7 +463,7 @@ void Voice2LeadProcessor::applyResult (Finished f)
         lastStatus = count == 0 ? juce::String ("No pitch found: try singing closer to the mic")
                                 : juce::String (count) + (count == 1 ? " note" : " notes")
                                       + (flagged > 0 ? " (" + juce::String (flagged) + " to check)" : juce::String())
-                                      + (profile.confirmed ? juce::String() : juce::String (" | keyswitches not confirmed yet"));
+                                      + (profile.confirmed ? juce::String() : juce::String (" | check the keyswitches (Keyswitches...)"));
     if (onNotesChanged) onNotesChanged();
 }
 
@@ -443,7 +472,34 @@ Voice2LeadProcessor::Settings Voice2LeadProcessor::currentSettings() const
     return { params.getRawParameterValue ("sensitivity")->load(),
              (int) params.getRawParameterValue ("snapRoot")->load(),
              (int) params.getRawParameterValue ("snapType")->load(),
-             isDrumsMode() };
+             isDrumsMode(), profileVersion, (int) getStyle() };
+}
+
+void Voice2LeadProcessor::applyStyle (v2l::Style s)
+{
+    const auto preset = v2l::stylePreset (s);
+    auto set = [this] (const char* id, float plain)
+    {
+        auto* prm = params.getParameter (id);
+        prm->setValueNotifyingHost (prm->convertTo0to1 (plain));
+    };
+    set ("style", (float) (int) s);
+    set ("feelGrid", (float) (int) preset.grid);
+    set ("feelStrength", preset.strength);
+    set ("swing", preset.swing);
+    set ("snapType", (float) (int) preset.snap);
+}
+
+void Voice2LeadProcessor::setSlot (int slot, v2l::Articulation a)
+{
+    if (slot < 0 || slot >= v2l::numSlots) return;
+    v2l::setSlotArticulation (profile, slot, a);
+    const auto file = currentProfileFile();
+    file.getParentDirectory().createDirectory();
+    if (! file.replaceWithText (v2l::profileToJson (profile)))
+        profileNotice = "Couldn't save the keyswitches to " + file.getFullPathName() + ".";
+    ++profileVersion;
+    reanalyzeNotes();
 }
 
 void Voice2LeadProcessor::refreshCurves()
@@ -590,6 +646,9 @@ juce::String Voice2LeadProcessor::getStatus() const
     if (profileNotice.isNotEmpty()) s = profileNotice + " " + s;
     if (kept.size() > 1 && ! capture.isCapturing())
         s << "  |  take " << (int) kept.size() << " of " << (int) kept.size() << " (right-click a note to use an earlier take)";
+    if (const int out = countOutOfRange(); out > 0 && ! capture.isCapturing())
+        s << "  |  " << out << (out == 1 ? " note is" : " notes are") << " outside the " << profile.name
+          << " range (red): select, right-click, Octave up/down";
     if (clipping) s << "  |  Input is clipping: turn the mic gain down";
     return s;
 }

@@ -2,6 +2,7 @@
 #include "analysis/Onsets.h"
 #include <juce_core/juce_core.h>
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 
 namespace v2l
@@ -23,6 +24,10 @@ Articulation availableOrFallback (Articulation a, const InstrumentProfile& p)
             case A::MarcatoMedium: a = has (A::MarcatoLong, p) ? A::MarcatoLong : A::NonVibrato; break;
             case A::Rip:           a = A::Grace; break;
             case A::Growl:         a = A::NonVibrato; break;
+            case A::GraceVibrato:  a = A::Grace; break;
+            case A::GrowlVibrato:  a = A::Growl; break;
+            case A::FoPiCre2Beat:  a = has (A::FoPiCre4Beat, p) ? A::FoPiCre4Beat : A::NonVibrato; break;
+            case A::FoPiCre4Beat:  a = has (A::FoPiCre2Beat, p) ? A::FoPiCre2Beat : A::NonVibrato; break;
             case A::NonVibrato:    return A::NonVibrato; // nothing to fall back to: the KS is simply not sent
             default:               a = A::NonVibrato; break;
         }
@@ -30,19 +35,73 @@ Articulation availableOrFallback (Articulation a, const InstrumentProfile& p)
     return a;
 }
 
-Articulation chooseArticulation (const Note&, const Gesture& g, double lengthSec, double gapAfterSec, const InstrumentProfile& p)
+const char* styleName (Style s)
+{
+    static const char* names[] = { "Original", "Modern Jazz", "50s Jazz", "Blues", "Latin", "Reggae" };
+    static_assert (std::size (names) == (size_t) Style::Count);
+    return s < Style::Count ? names[(int) s] : "";
+}
+
+StylePreset stylePreset (Style s)
+{
+    using G = FeelGrid;
+    using S = SnapType;
+    switch (s)
+    {
+        case Style::ModernJazz:  return { G::Eighth, 50, 45, S::Off };              // light swing, chromatic lines
+        case Style::FiftiesJazz: return { G::Eighth, 60, 70, S::Off };              // deep swing
+        case Style::Blues:       return { G::EighthTriplet, 50, 0, S::Blues };      // shuffle on the triplet grid
+        case Style::Latin:       return { G::Sixteenth, 75, 0, S::Minor };          // tight, straight sixteenths
+        case Style::Reggae:      return { G::Eighth, 60, 20, S::MinorPentatonic };  // laid back, a touch of lilt
+        default:                 return { G::Off, 75, 0, S::Off };                  // exactly as sung
+    }
+}
+
+namespace
+{
+/** How a style leans the articulation choices. */
+struct Lean
+{
+    double staccatissimoMax = 0.08, staccatoMax = 0.15; // detached notes shorter than these (s)
+    double vibratoMinSec = 0;       // sung vibrato on a shorter note plays plain
+    double addVibratoSec = 1e9;     // held notes this long get vibrato even if none was sung
+    float graceMinCents = 80;       // smallest scoop that becomes a Grace
+    bool growlOnAccent = false, allowGrowl = true;
+};
+
+Lean leanFor (Style s)
+{
+    Lean l;
+    switch (s)
+    {
+        case Style::ModernJazz:  l.vibratoMinSec = 0.6; break;                          // straight tone, vibrato saved for long notes
+        case Style::FiftiesJazz: l.addVibratoSec = 0.5; l.graceMinCents = 50; break;    // warm vibrato and scoops
+        case Style::Blues:       l.growlOnAccent = true; l.graceMinCents = 50; break;   // dig in: growls and bends
+        case Style::Latin:       l.staccatissimoMax = 0.1; l.staccatoMax = 0.25; l.vibratoMinSec = 0.8; l.allowGrowl = false; break; // punchy
+        case Style::Reggae:      l.staccatoMax = 0.12; l.vibratoMinSec = 1.0; l.allowGrowl = false; break; // smooth and plain
+        default: break;
+    }
+    return l;
+}
+} // namespace
+
+Articulation chooseArticulation (const Note&, const Gesture& g, double lengthSec, double gapAfterSec, const InstrumentProfile& p, double bpm,
+                                 Style style)
 {
     using A = Articulation;
+    const auto lean = leanFor (style);
+    const bool vibrato = (g.vibrato && lengthSec >= lean.vibratoMinSec) || lengthSec >= lean.addVibratoSec;
     auto pick = [&]
     {
         const bool detached = gapAfterSec >= 0.03;
-        if (detached && lengthSec < 0.08) return A::Staccatissimo;
-        if (detached && lengthSec < 0.15) return A::Staccato;
+        if (detached && lengthSec < lean.staccatissimoMax) return A::Staccatissimo;
+        if (detached && lengthSec < lean.staccatoMax) return A::Staccato;
         if (g.scoopCents < -200.0f) return A::Rip;
-        if (g.scoopCents >= -150.0f && g.scoopCents <= -80.0f) return A::Grace;
+        if (g.scoopCents >= -150.0f && g.scoopCents <= -lean.graceMinCents) return vibrato ? A::GraceVibrato : A::Grace;
         if (g.fallCents < -100.0f * (float) p.bendRangeSemitones) return A::Fall; // too big to bend: needs the Fall samples
-        if (g.growl) return A::Growl;
-        if (g.vibrato) return A::Vibrato;
+        if (g.swell) return lengthSec * bpm / 60.0 >= 3.0 ? A::FoPiCre4Beat : A::FoPiCre2Beat; // the samples swell over 2 or 4 beats
+        if (lean.allowGrowl && (g.growl || (lean.growlOnAccent && g.accent && lengthSec >= 0.4))) return vibrato ? A::GrowlVibrato : A::Growl;
+        if (vibrato) return A::Vibrato;
         if (g.accent && lengthSec >= 0.6) return A::MarcatoLong;
         if (g.accent && lengthSec >= 0.25) return A::MarcatoMedium;
         return A::NonVibrato;
@@ -104,7 +163,9 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
         const double start = (double) n.startSample / originalRate, end = (double) n.endSample / originalRate;
         const float range = 100.0f * (float) p.bendRangeSemitones;
         // Vibrato notes get no scoop bend (the vibrato samples play the start); a real fall is still bent.
-        if (g[i].scoopCents < 0 && -g[i].scoopCents <= range && a != Articulation::Vibrato && a != Articulation::Rip && a != Articulation::Grace)
+        const bool playsScoop = a == Articulation::Vibrato || a == Articulation::Rip || a == Articulation::Grace
+                             || a == Articulation::GraceVibrato || a == Articulation::GrowlVibrato;
+        if (g[i].scoopCents < 0 && -g[i].scoopCents <= range && ! playsScoop)
             region (n, start, std::min (end, start + 0.15));
         if (g[i].fallCents < 0 && -g[i].fallCents <= range && a != Articulation::Fall) // never a clipped bend
             region (n, std::max (start + 0.15, end - 0.2), end);
@@ -113,7 +174,7 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
 }
 
 Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p,
-                            const std::vector<float>& envelope)
+                            const std::vector<float>& envelope, Style style)
 {
     Performance perf;
     perf.notes = notes;
@@ -123,7 +184,7 @@ Performance mapPerformance (const std::vector<Note>& notes, const std::vector<Pi
         auto& n = perf.notes[i];
         const double len = (double) (n.endSample - n.startSample) / take.sampleRate;
         const double gapAfter = i + 1 < perf.notes.size() ? (double) (perf.notes[i + 1].startSample - n.endSample) / take.sampleRate : 1e9;
-        n.articulation = chooseArticulation (n, perf.gestures[i], len, gapAfter, p);
+        n.articulation = chooseArticulation (n, perf.gestures[i], len, gapAfter, p, take.pos.valid && take.pos.bpm > 0 ? take.pos.bpm : 120.0, style);
         n.slurredIn = perf.gestures[i].slurredIn; // on the note, so it survives edits
     }
     perf.dynamics = dynamicsCurve (frames, take.sampleRate);

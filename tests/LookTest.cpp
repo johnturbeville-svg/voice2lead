@@ -55,7 +55,7 @@ struct LookTest : juce::UnitTest
             Voice2LeadProcessor proc;
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
             expect (ed->findChildWithID ("logoBar") != nullptr, "the logo bar is in the editor");
-            for (auto [w, h] : { std::pair { 1160, 380 }, std::pair { 1180, 440 }, std::pair { 2000, 1000 } })
+            for (auto [w, h] : { std::pair { 1190, 380 }, std::pair { 1210, 440 }, std::pair { 2000, 1000 } })
             {
                 ed->setSize (w, h);
                 keep (ed->createComponentSnapshot (ed->getLocalBounds()), "editor-" + juce::String (w) + "x" + juce::String (h));
@@ -89,10 +89,45 @@ struct LookTest : juce::UnitTest
             expect (proc.loadAudioFile (file));
             for (int i = 0; i < 500 && proc.getPerformance().notes.empty(); ++i) { proc.handleUpdateNowIfNeeded(); juce::Thread::sleep (10); }
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-            ed->setSize (1180, 440);
+            ed->setSize (1210, 440);
             keep (ed->createComponentSnapshot (ed->getLocalBounds()), "editor-with-notes");
             expect (proc.getPerformance().notes.size() >= 4, juce::String ((int) proc.getPerformance().notes.size()) + " notes");
             file.deleteFile();
+        }
+
+        beginTest ("keyswitchPanelFitsAndShowsJohnsSlots");
+        {
+            Voice2LeadProcessor proc;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            ed->setSize (1210, 440);
+            juce::Button* ks = nullptr;
+            for (auto* c : ed->getChildren())
+                if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "Keyswitches...") ks = b;
+            expect (ks != nullptr);
+            if (ks != nullptr)
+            {
+                ks->onClick(); // triggerClick is async
+                juce::CallOutBox* box = nullptr;
+                for (auto* c : ed->getChildren()) if (auto* b = dynamic_cast<juce::CallOutBox*> (c)) box = b;
+                expect (box != nullptr, "the panel opens inside the plugin window");
+                if (box != nullptr)
+                {
+                    expect (ed->getLocalBounds().contains (box->getBounds()), "panel fits in the editor");
+                    keep (ed->createComponentSnapshot (ed->getLocalBounds()), "keyswitch-panel");
+                    int g1 = 0;
+                    std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                    {
+                        for (auto* child : c.getChildren())
+                        {
+                            if (auto* cb = dynamic_cast<juce::ComboBox*> (child); cb != nullptr && cb->getTitle() == "Keyswitch G-1" && cb->getText() == "Rips") ++g1;
+                            walk (*child);
+                        }
+                    };
+                    walk (*box);
+                    expectEquals (g1, 1, "G-1 shows Rips");
+                    box->dismiss();
+                }
+            }
         }
 
         beginTest ("disabledButtonsStayReadable");
@@ -121,7 +156,7 @@ struct LookTest : juce::UnitTest
         {
             Voice2LeadProcessor proc;
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-            ed->setSize (1180, 440);
+            ed->setSize (1210, 440);
             const auto order = ed->createKeyboardFocusTraverser()->getAllComponents (ed.get());
             auto at = [&order] (const juce::String& title)
             {
@@ -130,7 +165,7 @@ struct LookTest : juce::UnitTest
                 return -1;
             };
             // Panel by panel, top to bottom inside each: Record, Wait for Play, Load, ... Notes only, Profile, Keep takes.
-            const int record = at (juce::String::fromUTF8 ("\xe2\x97\x8f Record")), arm = at ("Wait for Play"), load = at ("Load..."), notesOnly = at ("Notes only"), profile = at ("Profile..."), keep = at ("Keep takes");
+            const int record = at (juce::String::fromUTF8 ("\xe2\x97\x8f Record")), arm = at ("Wait for Play"), load = at ("Load..."), notesOnly = at ("Notes only"), profile = at ("Keyswitches..."), keep = at ("Keep takes");
             expect (record >= 0 && record < arm && arm < load && load < notesOnly && notesOnly < profile && profile < keep,
                     juce::String (arm) + " " + juce::String (load) + " " + juce::String (notesOnly) + " " + juce::String (profile) + " " + juce::String (keep));
         }

@@ -23,6 +23,7 @@ public:
     std::function<void()> onUndo, onRedo;
     std::function<void (int noteIndex, int takeIndex)> onUseTake; // comping
     int numTakes = 1;                                             // kept takes; the newest is current
+    int lowNote = 0, highNote = 127;                              // the instrument's range: notes outside it are drawn red
 
     /** Label notes as Kick/Snare/Hat (Drums mode), or nullptr for note names. */
     void setDrumLabels (const v2l::DrumMap* map) { drumLabels = map ? std::optional<v2l::DrumMap> (*map) : std::nullopt; repaint(); }

@@ -101,7 +101,7 @@ juce::String toMusicXml (const std::vector<TickNote>& notes, const Take& take, c
         if (first && s->art == Articulation::Staccato) marks.add ("staccato");
         if (first && s->art == Articulation::Staccatissimo) marks.add ("staccatissimo");
         if (first && (s->art == Articulation::MarcatoLong || s->art == Articulation::MarcatoMedium)) marks.add ("accent");
-        if (first && (s->art == Articulation::Rip || s->art == Articulation::Grace)) marks.add ("scoop");
+        if (first && (s->art == Articulation::Rip || s->art == Articulation::Grace || s->art == Articulation::GraceVibrato)) marks.add ("scoop");
         if (last && s->art == Articulation::Fall) marks.add ("falloff");
         if (! tieStop && ! tieStart && marks.isEmpty()) return;
         auto* notations = add (*n, "notations");

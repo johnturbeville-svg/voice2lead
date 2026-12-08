@@ -18,6 +18,7 @@ struct Gesture
     bool slurredIn = false; // joined to the previous note with no new attack
     Onset onset = Onset::Soft;
     bool growl = false;     // a gritty "rrr": fast amplitude flutter inside the note
+    bool swell = false;     // forte-piano-crescendo: loud start, drops soft, then builds
 };
 
 /** One Gesture per note, from the analysis frames. */

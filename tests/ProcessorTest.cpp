@@ -151,6 +151,39 @@ struct ProcessorTest : juce::UnitTest
             expect (! rig.proc.isRecording());
         }
 
+        beginTest ("instrumentSwitchLoadsItsRangeAndFlagsNotes");
+        {
+            Rig rig;
+            rig.hz = 110.0; // A2: fine on tenor sax, below a trumpet
+            rig.recordTake (100);
+            rig.settle();
+            expectEquals (rig.proc.countOutOfRange(), 0);
+            rig.setParam ("instrument", (float) (int) v2l::Instrument::Trumpet);
+            rig.settle();
+            expect (rig.proc.getProfile().name == "Trumpet", rig.proc.getProfile().name);
+            expectEquals (rig.proc.countOutOfRange(), 1);
+            expect (rig.proc.getStatus().contains ("outside the Trumpet range"), rig.proc.getStatus());
+            expect (rig.proc.currentProfileFile().getFileName() == "Trumpet.json");
+            rig.setParam ("instrument", (float) (int) v2l::Instrument::TenorSax);
+            rig.settle();
+            expectEquals (rig.proc.countOutOfRange(), 0);
+            expect (rig.proc.getProfile().confirmed, "back on John's checked tenor keyswitches");
+        }
+
+        beginTest ("styleSetsFeelAndSnap");
+        {
+            Rig rig;
+            rig.proc.applyStyle (v2l::Style::Blues);
+            auto plain = [&] (const char* id) { return rig.proc.params.getRawParameterValue (id)->load(); };
+            expect (rig.proc.getStyle() == v2l::Style::Blues);
+            expectEquals ((int) plain ("snapType"), (int) v2l::SnapType::Blues);
+            expectEquals ((int) plain ("feelGrid"), (int) v2l::FeelGrid::EighthTriplet);
+            expectEquals (plain ("feelStrength"), 50.0f);
+            rig.proc.applyStyle (v2l::Style::Original);
+            expectEquals ((int) plain ("snapType"), 0);
+            expectEquals ((int) plain ("feelGrid"), 0);
+        }
+
         beginTest ("disarmsAfterATakeSoPlaybackDoesNotOverwriteIt");
         {
             Rig rig;
