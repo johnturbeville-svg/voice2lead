@@ -54,12 +54,15 @@ juce::uint8 vel (int v) { return (juce::uint8) juce::jlimit (1, 127, v); }
 juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, const ExportOptions& o)
 {
     const Timing t (take, o.ppq);
+    auto plain = soloTenorDefault();
+    plain.legatoOverlap = false; // plain notes: no overlaps
+    Performance perf;
+    perf.notes = notes;
     juce::MidiMessageSequence track;
-    for (const auto& n : notes)
+    for (const auto& n : clipNotes (perf, take, plain, o)) // same timing rules as the performance clip
     {
-        const double on = t.feelOn (n.startSample, o), shift = on - t.ticks (n.startSample);
-        track.addEvent (juce::MidiMessage::noteOn (o.channel, n.midiPitch, vel (n.velocity)), on);
-        track.addEvent (juce::MidiMessage::noteOff (o.channel, n.midiPitch), std::max (on + 1, t.ticks (n.endSample) + shift)); // length kept
+        track.addEvent (juce::MidiMessage::noteOn (o.channel, n.pitch, vel (n.velocity)), n.on);
+        track.addEvent (juce::MidiMessage::noteOff (o.channel, n.pitch), n.off);
     }
     return assemble (t, track, o.ppq);
 }
@@ -68,20 +71,31 @@ std::vector<TickNote> clipNotes (const Performance& perf, const Take& take, cons
 {
     const Timing t (take, o.ppq);
     const double overlap = t.ticksForMs (10.0);
-    std::vector<TickNote> out;
-    for (size_t i = 0; i < perf.notes.size(); ++i)
+    const auto& notes = perf.notes;
+
+    // Note-ons: keep your feel moves them toward the grid, but two notes never share a tick. A note whose
+    // grid point is already taken stays where it was sung (never before the previous note).
+    std::vector<double> ons;
+    for (const auto& n : notes)
     {
-        const auto& n = perf.notes[i];
-        const double on = t.feelOn (n.startSample, o); // keep your feel: the note-on moves, its length is kept
-        double off = std::max (on + 1, t.ticks (n.endSample) + (on - t.ticks (n.startSample)));
-        if (i + 1 < perf.notes.size())
+        double on = t.feelOn (n.startSample, o);
+        if (! ons.empty() && on <= ons.back()) on = std::max (t.ticks (n.startSample), ons.back() + 1);
+        ons.push_back (on);
+    }
+
+    std::vector<TickNote> out;
+    for (size_t i = 0; i < notes.size(); ++i)
+    {
+        const auto& n = notes[i];
+        const double on = ons[i];
+        double off = std::max (on + 1, t.ticks (n.endSample) + (on - t.ticks (n.startSample))); // length kept
+        if (i + 1 < notes.size())
         {
-            const auto& next = perf.notes[i + 1];
-            const double nextOn = t.feelOn (next.startSample, o);
+            const auto& next = notes[i + 1];
             if (p.legatoOverlap && next.slurredIn && next.midiPitch != n.midiPitch) // same pitch: an overlap would cut the repeat short
-                off = std::max (off, nextOn + overlap); // slur: overlap into the next note
-            else if (next.midiPitch == n.midiPitch && off > nextOn)
-                off = std::max (on + 1, nextOn); // quantising can push a repeat into the next one: end it there
+                off = std::max (off, ons[i + 1] + overlap); // slur: overlap into the next note
+            else if (off > ons[i + 1])
+                off = std::max (on + 1, ons[i + 1]); // detached (or a repeat): never overlap, or Session Horns would slur
         }
         out.push_back ({ on, off, n.midiPitch, n.velocity, n.articulation });
     }

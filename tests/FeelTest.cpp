@@ -1,6 +1,7 @@
 #include <juce_core/juce_core.h>
 #include "midi/Feel.h"
 #include "midi/MidiExport.h"
+#include <map>
 
 using v2l::FeelGrid;
 
@@ -33,6 +34,51 @@ struct FeelTest : juce::UnitTest
 
         beginTest ("namesForMenu");
         expectEquals (juce::String (v2l::feelGridName (FeelGrid::EighthTriplet)), juce::String ("1/8T"));
+
+        beginTest ("feelNeverStacksOrOverlapsDetachedNotes");
+        {
+            v2l::Take take;
+            take.sampleRate = 48000;
+            take.pos.valid = true;
+            take.pos.bpm = 120;
+            auto mk = [] (double s, double len, int pitch) { return v2l::Note { 0, (int64_t) (s * 48000), (int64_t) ((s + len) * 48000), pitch, 0.9f, 100, false }; };
+            auto check = [&] (const v2l::Performance& p, v2l::ExportOptions o, const char* what)
+            {
+                for (bool notesOnly : { false, true })
+                {
+                    o.notesOnly = notesOnly;
+                    const juce::String tag = juce::String (what) + (notesOnly ? " (notes only)" : "");
+                    auto f = v2l::buildMidi (p, take, v2l::soloTenorDefault(), o);
+                    std::vector<std::pair<double, double>> spans; // (on, off) per sounding note, in order
+                    std::map<int, double> open;
+                    for (auto* e : *f.getTrack (1))
+                    {
+                        const auto& m = e->message;
+                        if (! m.isNoteOnOrOff() || m.getNoteNumber() < 24) continue;
+                        if (m.isNoteOn()) open[m.getNoteNumber()] = m.getTimeStamp();
+                        else if (open.count (m.getNoteNumber())) { spans.push_back ({ open[m.getNoteNumber()], m.getTimeStamp() }); open.erase (m.getNoteNumber()); }
+                    }
+                    std::sort (spans.begin(), spans.end());
+                    expectEquals ((int) spans.size(), (int) p.notes.size(), tag + ": every note kept");
+                    for (size_t i = 0; i < spans.size(); ++i)
+                    {
+                        expect (spans[i].second > spans[i].first, tag + ": positive length");
+                        if (i > 0) expect (spans[i].first > spans[i - 1].first, tag + ": note-ons strictly increasing");
+                        if (i > 0) expect (spans[i - 1].second <= spans[i].first, tag + ": detached notes don't overlap");
+                    }
+                }
+            };
+            v2l::ExportOptions o;
+            o.grid = FeelGrid::Eighth;
+            o.strength = 1.0f;
+            v2l::Performance run; // a sung 16th run quantised to 8ths
+            run.notes = { mk (0.0, 0.12, 60), mk (0.125, 0.12, 60), mk (0.25, 0.12, 62), mk (0.375, 0.12, 64) };
+            check (run, o, "16th run on an 8th grid");
+            v2l::Performance detached;
+            detached.notes = { mk (0.13, 0.11, 60), mk (0.26, 0.2, 62) };
+            o.strength = 0.75f;
+            check (detached, o, "detached notes at 75%");
+        }
 
         beginTest ("feelKeepsLengthAndOrder");
         {
