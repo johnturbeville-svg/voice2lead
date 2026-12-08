@@ -23,6 +23,11 @@ struct Performance
 };
 
 /** CC11 curve following the voice's loudness: thinned to >= 15 ms apart and changes >= 2. */
+/** Comping: replaces target's points in [from, to) with source's (shifted by offset), jumping to the source's value
+    at `from` and back to the target's value at `to`. An empty curve reads as emptyValue. */
+void borrowCurve (std::vector<CurvePoint>& target, int64_t from, int64_t to,
+                  const std::vector<CurvePoint>& source, int64_t offset, int emptyValue);
+
 std::vector<CurvePoint> dynamicsCurve (const std::vector<PitchFrame>& frames, double originalRate);
 
 /** Pitch bend for scoops (first 150 ms) and falls (last 200 ms) that the articulation doesn't already play. */

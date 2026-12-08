@@ -69,5 +69,7 @@ struct Note
     Articulation articulation = Articulation::NonVibrato;
     float centsOff = 0; // sung pitch minus midiPitch, in cents (median over the note)
     bool slurredIn = false; // joined to the previous note with no new attack (played legato)
+    int curveTake = 0;       // comping: a note borrowed from a kept take (its id) plays that take's dynamics and bends,
+    int64_t curveOffset = 0; //          shifted by curveOffset samples; 0 = this take's own
 };
 } // namespace v2l

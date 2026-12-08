@@ -1,5 +1,6 @@
 #include "NoteEdits.h"
 #include <algorithm>
+#include <limits>
 
 namespace v2l
 {
@@ -88,15 +89,26 @@ Notes compPhrase (const Notes& current, int noteIndex, const Notes& other, int64
     while (first > 0 && current[(size_t) first].startSample - current[(size_t) first - 1].endSample < phraseGapSamples) --first;
     while (last + 1 < (int) current.size() && current[(size_t) last + 1].startSample - current[(size_t) last].endSample < phraseGapSamples) ++last;
     const int64_t from = current[(size_t) first].startSample - marginSamples, to = current[(size_t) last].endSample + marginSamples;
+    // Room between the neighbouring phrases that stay.
+    const int64_t floor = first > 0 ? current[(size_t) first - 1].endSample : std::numeric_limits<int64_t>::min();
+    const int64_t ceiling = last + 1 < (int) current.size() ? current[(size_t) last + 1].startSample : std::numeric_limits<int64_t>::max();
 
     Notes out;
     for (int i = 0; i < (int) current.size(); ++i)
         if (i < first || i > last) out.push_back (current[(size_t) i]);
-    for (auto n : other)
+
+    // The other take's phrases (same gap rule) that overlap this one come across whole, so an entry sung a
+    // little early or late isn't cut off; notes that would run into a neighbouring phrase stay out.
+    auto shifted = tidy (other);
+    for (auto& n : shifted) { n.startSample += otherOffset; n.endSample += otherOffset; }
+    for (size_t a = 0; a < shifted.size();)
     {
-        n.startSample += otherOffset;
-        n.endSample += otherOffset;
-        if (n.startSample >= from && n.startSample <= to) out.push_back (n);
+        size_t b = a + 1;
+        while (b < shifted.size() && shifted[b].startSample - shifted[b - 1].endSample < phraseGapSamples) ++b;
+        if (shifted[a].startSample <= to && shifted[b - 1].endSample >= from)
+            for (size_t i = a; i < b; ++i)
+                if (shifted[i].startSample >= floor && shifted[i].endSample <= ceiling) out.push_back (shifted[i]);
+        a = b;
     }
     return tidy (std::move (out));
 }

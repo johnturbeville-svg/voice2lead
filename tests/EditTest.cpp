@@ -133,6 +133,24 @@ struct EditTest : juce::UnitTest
             expectEquals ((int) v2l::compPhrase (current, 7, {}, 0, 100, 500).size(), 2, "bad index: unchanged");
         }
 
+        beginTest ("compTakesEarlyEntry");
+        {
+            // The other pass came in 200 samples early: its whole phrase still comes across.
+            v2l::Notes current { mk (10000, 11000, 60), mk (11100, 12000, 62) };
+            v2l::Notes other { mk (9800, 10900, 70), mk (11000, 12000, 72) };
+            auto n = v2l::compPhrase (current, 0, other, 0, 50, 500);
+            expect (n.size() == 2 && n[0].midiPitch == 70 && n[1].midiPitch == 72, "both notes of the early phrase");
+        }
+
+        beginTest ("compStopsAtNeighbourPhrase");
+        {
+            // The other pass ran one phrase into the next: notes overlapping the next phrase stay out.
+            v2l::Notes current { mk (0, 1000, 60), mk (3000, 4000, 64) };
+            v2l::Notes other { mk (0, 1000, 70), mk (1200, 2000, 71), mk (2400, 3500, 72) };
+            auto n = v2l::compPhrase (current, 0, other, 0, 50, 500);
+            expect (n.size() == 3 && n[0].midiPitch == 70 && n[1].midiPitch == 71 && n[2].midiPitch == 64);
+        }
+
         beginTest ("historyUndoRedo");
         {
             v2l::NoteHistory h;

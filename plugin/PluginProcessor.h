@@ -91,7 +91,16 @@ public:
     void handleAsyncUpdate() override;
 
 private:
-    struct Finished { v2l::AnalysisResult result; v2l::Performance performance; bool newTake = true; };
+    struct Settings // what a take's notes were made with
+    {
+        float sensitivity = -1; int root = 0, snap = 0; bool drums = false;
+        bool operator== (const Settings& o) const { return juce::exactlyEqual (sensitivity, o.sensitivity) && root == o.root && snap == o.snap && drums == o.drums; }
+    };
+    Settings currentSettings() const;
+    struct Finished { v2l::AnalysisResult result; v2l::Performance performance; Settings settings; bool newTake = true; };
+    struct Refreshed { int id; v2l::AnalysisResult result; Settings settings; v2l::Performance perf; };
+    void applyRefreshed();
+    void refreshCurves(); // caller holds dataLock
 
     void parameterChanged (const juce::String& id, float) override;
     void loadProfile();
@@ -118,9 +127,16 @@ private:
     std::optional<Finished> finished; // written by the worker, collected in handleAsyncUpdate
     v2l::InstrumentProfile profile;
     v2l::DrumMap drumMap;
-    struct KeptTake { v2l::Take take; v2l::Notes notes; };
-    std::vector<KeptTake> kept;     // guarded by dataLock (saved with the project)
+    // Kept takes: written under dataLock on the message thread (applyResult, applyRefreshed, setStateInformation),
+    // so message-thread reads need no lock; getStateInformation (any thread) locks.
+    struct KeptTake { v2l::Take take; v2l::AnalysisResult result; Settings settings; v2l::Performance perf; int id = 0; };
+    std::vector<KeptTake> kept;
+    std::vector<Refreshed> refreshed;       // older takes re-mapped by the worker (guarded by dataLock)
+    std::vector<v2l::CurvePoint> ownDynamics, ownBend; // the current take's own curves, before borrowing
     bool restoringTakes = false;
+    int nextKeptId = 1;
+    std::optional<int> restoringCurrentId;  // the reloaded current take's id, until its analysis lands
+    std::atomic<int> latestJob { 0 };
     v2l::NoteHistory history;              // performance.notes always mirrors history.current()
     v2l::Notes detectedNotes;              // the latest analysis, for "Restore detected take"
     std::optional<v2l::Notes> savedNotes;  // edited notes from a loaded project, applied on the first result

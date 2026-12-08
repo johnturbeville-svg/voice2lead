@@ -299,6 +299,7 @@ void Voice2LeadProcessor::handleAsyncUpdate()
         finished.reset();
     }
     if (done) applyResult (std::move (*done));
+    applyRefreshed();
 }
 
 void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
@@ -309,9 +310,6 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
         return;
     }
 
-    const float sensitivity = params.getRawParameterValue ("sensitivity")->load();
-    const int root = (int) params.getRawParameterValue ("snapRoot")->load();
-    const auto snap = (v2l::SnapType) (int) params.getRawParameterValue ("snapType")->load();
     const int gen = ++generation;
     analyzing = true;
     if (newTake) { ++takeId; preview.stop(); }
@@ -321,25 +319,61 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
         pendingNewTake = pendingNewTake || newTake; // a superseded new-take analysis still starts a new history
     }
 
-    const bool drums = isDrumsMode();
-    pool.addJob ([this, t = std::move (t), sensitivity, root, snap, gen, newTake, drums, prof = profile, map = drumMap]
+    const auto settings = currentSettings();
+    latestJob = gen;
+
+    // Older kept takes whose notes were made with other settings (or not yet, after a reload) are re-mapped too,
+    // after the current take, so comping always brings back notes in the current key, snap and mode.
+    std::vector<KeptTake> stale;
     {
+        const juce::ScopedLock sl (dataLock);
+        const bool keepOlder = ! newTake || params.getRawParameterValue ("keepTakes")->load() > 0.5f || restoringTakes;
+        const size_t older = ! keepOlder ? 0 : newTake ? kept.size() : (kept.empty() ? 0 : kept.size() - 1);
+        for (size_t i = 0; i < older; ++i)
+            if (! (kept[i].settings == settings) || kept[i].result.frames.empty()) stale.push_back (kept[i]);
+    }
+
+    pool.addJob ([this, t = std::move (t), stale = std::move (stale), settings, gen, newTake, prof = profile, map = drumMap]
+    {
+        if (latestJob != gen) return; // superseded before it started: its result would be dropped anyway
+        auto perform = [&] (const v2l::Take& tk, const v2l::AnalysisResult& r)
+        {
+            v2l::Performance p;
+            if (settings.drums)
+                p.notes = v2l::drumNotes (v2l::detectDrums (tk, r), map, tk.sampleRate); // beatbox → drum hits
+            else
+            {
+                p = v2l::mapPerformance (r.notes, r.frames, tk, prof, r.envelope);
+                v2l::snapNotes (p.notes, settings.root, (v2l::SnapType) settings.snap); // after mapping: gestures and bends stay relative to the sung pitch
+            }
+            return p;
+        };
+
         Finished f;
         f.newTake = newTake;
-        f.result = v2l::analyzeTake (t, sensitivity);
-        if (drums)
-            f.performance.notes = v2l::drumNotes (v2l::detectDrums (t, f.result), map, t.sampleRate); // beatbox → drum hits
-        else
-        {
-            f.performance = v2l::mapPerformance (f.result.notes, f.result.frames, t, prof, f.result.envelope);
-            v2l::snapNotes (f.performance.notes, root, snap); // after mapping: gestures and bends stay relative to the sung pitch
-        }
+        f.settings = settings;
+        f.result = v2l::analyzeTake (t, settings.sensitivity);
+        f.performance = perform (t, f.result);
         {
             const juce::ScopedLock sl (dataLock);
             finished = std::move (f);
             finishedGeneration = gen;
         }
         triggerAsyncUpdate();
+
+        for (auto& k : stale)
+        {
+            if (latestJob != gen) return; // settings changed again: a newer job will do it
+            Refreshed r { k.id, k.result, settings, {} };
+            if (r.result.frames.empty() || ! juce::exactlyEqual (k.settings.sensitivity, settings.sensitivity))
+                r.result = v2l::analyzeTake (k.take, settings.sensitivity);
+            r.perf = perform (k.take, r.result);
+            {
+                const juce::ScopedLock sl (dataLock);
+                refreshed.push_back (std::move (r));
+            }
+            triggerAsyncUpdate();
+        }
     });
 }
 
@@ -347,6 +381,7 @@ void Voice2LeadProcessor::applyResult (Finished f)
 {
     int flagged = 0;
     for (auto& n : f.performance.notes) flagged += n.lowConfidence ? 1 : 0;
+    const bool drums = f.settings.drums;
     {
         const juce::ScopedLock sl (dataLock);
         detectedNotes = f.performance.notes;
@@ -357,25 +392,88 @@ void Voice2LeadProcessor::applyResult (Finished f)
         if (isNewTake)
         {
             constexpr size_t maxKept = 8;
-            if (params.getRawParameterValue ("keepTakes")->load() > 0.5f || restoringTakes) kept.push_back ({ take, detectedNotes });
-            else kept = { { take, detectedNotes } };
+            KeptTake k { take, f.result, f.settings, f.performance, restoringCurrentId.value_or (nextKeptId) };
+            nextKeptId = std::max (nextKeptId, k.id) + 1;
+            restoringCurrentId.reset();
+            if (params.getRawParameterValue ("keepTakes")->load() > 0.5f || restoringTakes) kept.push_back (std::move (k));
+            else { kept.clear(); kept.push_back (std::move (k)); }
             while (kept.size() > maxKept) kept.erase (kept.begin()); // drop the oldest
             restoringTakes = false;
         }
         else if (! kept.empty())
-            kept.back().notes = detectedNotes;
+        {
+            kept.back().result = f.result;
+            kept.back().settings = f.settings;
+            kept.back().perf = f.performance;
+        }
         pendingNewTake = false;
         if (savedNotes) { history.push (*savedNotes); savedNotes.reset(); } // project reload: edits on top
         result = std::move (f.result);
+        ownDynamics = f.performance.dynamics;
+        ownBend = f.performance.bend;
         performance = std::move (f.performance);
         performance.notes = history.current();
+        refreshCurves();
     }
     analyzing = false;
-    const auto count = (int) result.notes.size();
-    lastStatus = count == 0 ? juce::String ("No pitch found: try singing closer to the mic")
-                            : juce::String (count) + (count == 1 ? " note" : " notes")
-                                  + (flagged > 0 ? " (" + juce::String (flagged) + " to check)" : juce::String())
-                                  + (profile.confirmed ? juce::String() : juce::String (" | keyswitches not confirmed yet"));
+    const auto count = (int) detectedNotes.size();
+    if (drums)
+        lastStatus = count == 0 ? juce::String ("No hits found: try beatboxing closer to the mic")
+                                : juce::String (count) + (count == 1 ? " hit" : " hits");
+    else
+        lastStatus = count == 0 ? juce::String ("No pitch found: try singing closer to the mic")
+                                : juce::String (count) + (count == 1 ? " note" : " notes")
+                                      + (flagged > 0 ? " (" + juce::String (flagged) + " to check)" : juce::String())
+                                      + (profile.confirmed ? juce::String() : juce::String (" | keyswitches not confirmed yet"));
+    if (onNotesChanged) onNotesChanged();
+}
+
+Voice2LeadProcessor::Settings Voice2LeadProcessor::currentSettings() const
+{
+    return { params.getRawParameterValue ("sensitivity")->load(),
+             (int) params.getRawParameterValue ("snapRoot")->load(),
+             (int) params.getRawParameterValue ("snapType")->load(),
+             isDrumsMode() };
+}
+
+void Voice2LeadProcessor::refreshCurves()
+{
+    performance.dynamics = ownDynamics;
+    performance.bend = ownBend;
+    const auto& n = performance.notes;
+    for (size_t a = 0; a < n.size();)
+    {
+        size_t b = a + 1;
+        if (n[a].curveTake == 0) { a = b; continue; }
+        while (b < n.size() && n[b].curveTake == n[a].curveTake && n[b].curveOffset == n[a].curveOffset) ++b;
+        for (auto& k : kept)
+            if (k.id == n[a].curveTake)
+            {
+                // The borrowed run plays its own take's curves up to the next note (or half a second past its end).
+                const int64_t from = n[a].startSample;
+                const int64_t to = b < n.size() ? n[b].startSample : n[b - 1].endSample + (int64_t) (0.5 * take.sampleRate);
+                v2l::borrowCurve (performance.dynamics, from, to, k.perf.dynamics, n[a].curveOffset, 100);
+                v2l::borrowCurve (performance.bend, from, to, k.perf.bend, n[a].curveOffset, 0);
+                break;
+            }
+        a = b;
+    }
+}
+
+void Voice2LeadProcessor::applyRefreshed()
+{
+    std::vector<Refreshed> fresh;
+    {
+        const juce::ScopedLock sl (dataLock);
+        fresh.swap (refreshed);
+        if (fresh.empty()) return;
+        const auto now = currentSettings();
+        for (auto& r : fresh)
+            if (r.settings == now)
+                for (auto& k : kept)
+                    if (k.id == r.id) { k.result = std::move (r.result); k.settings = r.settings; k.perf = std::move (r.perf); }
+        refreshCurves();
+    }
     if (onNotesChanged) onNotesChanged();
 }
 
@@ -384,6 +482,7 @@ void Voice2LeadProcessor::notesChanged()
     {
         const juce::ScopedLock sl (dataLock);
         performance.notes = history.current();
+        refreshCurves();
     }
     if (onNotesChanged) onNotesChanged();
 }
@@ -421,7 +520,9 @@ void Voice2LeadProcessor::useTakeForPhrase (int noteIndex, int takeIndex)
     int64_t offset = 0;
     if (other.take.pos.valid && take.pos.valid && take.pos.bpm > 0)
         offset = (int64_t) std::llround ((other.take.pos.ppqAtStart - take.pos.ppqAtStart) * 60.0 / take.pos.bpm * take.sampleRate);
-    applyEdit (v2l::compPhrase (performance.notes, noteIndex, other.notes, offset,
+    auto borrowed = other.perf.notes; // they bring their own take's dynamics and bends along
+    for (auto& n : borrowed) { n.curveTake = other.id; n.curveOffset = offset; }
+    applyEdit (v2l::compPhrase (performance.notes, noteIndex, borrowed, offset,
                                 (int64_t) (0.05 * take.sampleRate), (int64_t) (0.3 * take.sampleRate)));
 }
 
@@ -540,6 +641,7 @@ juce::ValueTree writeNotes (const v2l::Notes& notes)
         v.setProperty ("low", n.lowConfidence, nullptr);
         v.setProperty ("conf", n.confidence, nullptr);
         v.setProperty ("cents", n.centsOff, nullptr);
+        if (n.curveTake != 0) { v.setProperty ("ct", n.curveTake, nullptr); v.setProperty ("co", (juce::int64) n.curveOffset, nullptr); }
         list.appendChild (v, nullptr);
     }
     return list;
@@ -560,6 +662,8 @@ v2l::Notes readNotes (const juce::ValueTree& list)
         n.lowConfidence = v.getProperty ("low", false);
         n.confidence = v.getProperty ("conf", 1.0f);
         n.centsOff = v.getProperty ("cents", 0.0f);
+        n.curveTake = v.getProperty ("ct", 0);
+        n.curveOffset = (juce::int64) v.getProperty ("co", 0);
         if (n.endSample > n.startSample) loaded.push_back (n);
     }
     return v2l::transpose (std::move (loaded), {}, 0); // sorts and renumbers
@@ -581,16 +685,23 @@ void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
         if (savedNotes || ! pendingNewTake)
             state.appendChild (writeNotes (savedNotes ? *savedNotes : performance.notes), nullptr);
 
-        // Kept takes (comping): every take but the current one, each with the notes detected for it.
+        // Kept takes (comping): every take but the current one, each with the notes detected for it. While the
+        // current take is still analysing (a new recording, or a reload) it isn't in `kept` yet: every kept take
+        // is an older one then, unless the new take will replace them (Keep takes off).
+        const bool keepOn = params.getRawParameterValue ("keepTakes")->load() > 0.5f || restoringTakes;
+        const size_t olderCount = pendingNewTake ? (keepOn ? kept.size() : 0) : (kept.empty() ? 0 : kept.size() - 1);
         juce::ValueTree older ("takes");
-        for (size_t i = 0; i + 1 < kept.size(); ++i)
+        for (size_t i = olderCount > 7 ? olderCount - 7 : 0; i < olderCount; ++i) // the newest 7, plus the current = 8
         {
             juce::ValueTree v ("take");
+            v.setProperty ("id", kept[i].id, nullptr);
             writeTake (v, kept[i].take);
-            v.appendChild (writeNotes (kept[i].notes), nullptr);
+            v.appendChild (writeNotes (kept[i].perf.notes), nullptr);
             older.appendChild (v, nullptr);
         }
         if (older.getNumChildren() > 0) state.appendChild (older, nullptr);
+        const int currentId = pendingNewTake ? restoringCurrentId.value_or (0) : (kept.empty() ? 0 : kept.back().id);
+        if (currentId > 0) state.setProperty ("keptId", currentId, nullptr);
     }
     juce::MemoryOutputStream out (dest, false);
     state.writeToStream (out);
@@ -612,8 +723,21 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
         const juce::ScopedLock sl (dataLock);
         savedNotes = std::move (loadedNotes);
         kept.clear();
+        int maxId = 0;
         for (const auto& v : state.getChildWithName ("takes"))
-            kept.push_back ({ readTake (v), readNotes (v.getChildWithName ("notes")) });
+        {
+            KeptTake k;
+            k.take = readTake (v);
+            k.perf.notes = readNotes (v.getChildWithName ("notes")); // until the worker re-maps it
+            k.id = v.getProperty ("id", 0);
+            maxId = std::max (maxId, k.id);
+            kept.push_back (std::move (k));
+        }
+        for (auto& k : kept) if (k.id <= 0) k.id = ++maxId; // projects saved before take ids
+        int currentId = state.getProperty ("keptId", 0);
+        if (currentId <= 0) currentId = ++maxId;
+        restoringCurrentId = currentId;
+        nextKeptId = std::max (maxId, currentId) + 1;
         restoringTakes = ! kept.empty(); // the current take joins them when its analysis lands
     }
     if (! t.audio.empty()) startAnalysis (std::move (t), true);

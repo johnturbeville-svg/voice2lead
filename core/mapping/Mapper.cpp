@@ -130,4 +130,27 @@ Performance mapPerformance (const std::vector<Note>& notes, const std::vector<Pi
     perf.bend = bendCurve (perf.notes, perf.gestures, frames, take.sampleRate, p);
     return perf;
 }
+void borrowCurve (std::vector<CurvePoint>& target, int64_t from, int64_t to,
+                  const std::vector<CurvePoint>& source, int64_t offset, int emptyValue)
+{
+    if (to <= from) return;
+    auto valueAt = [emptyValue] (const std::vector<CurvePoint>& c, int64_t s)
+    {
+        int v = c.empty() ? emptyValue : c.front().value;
+        for (auto& p : c) { if (p.sample > s) break; v = p.value; }
+        return v;
+    };
+    std::vector<CurvePoint> out;
+    for (auto& p : target) if (p.sample < from || p.sample > to) out.push_back (p);
+    out.push_back ({ from, valueAt (source, from - offset) });
+    for (auto p : source)
+    {
+        p.sample += offset;
+        if (p.sample > from && p.sample < to) out.push_back (p);
+    }
+    out.push_back ({ to, valueAt (target, to) });
+    std::stable_sort (out.begin(), out.end(), [] (const CurvePoint& a, const CurvePoint& b) { return a.sample < b.sample; });
+    target = std::move (out);
+}
+
 } // namespace v2l

@@ -62,11 +62,14 @@ struct Rig
         return buf.getMagnitude (0, 512);
     }
 
+    float amp = 0.5f, ampStep = 1.0f; // per block: ampStep < 1 fades the take out
+
     void recordTake (int blocks)
     {
         setArmed (true);
         head.playing = true;
-        for (int i = 0; i < blocks; ++i) block();
+        float a = amp;
+        for (int i = 0; i < blocks; ++i) { block (a); a *= ampStep; }
         head.playing = false;
         block();
     }
@@ -656,6 +659,85 @@ struct CompTest : juce::UnitTest
             expectEquals (rig.proc.getNumTakes(), 2);
             expectEquals (pitch0 (rig), 64, "the newest take is current");
             expect (rig.proc.getStatus().contains ("take 2 of 2"), rig.proc.getStatus());
+        }
+
+        beginTest ("savingDuringAnalysisKeepsEveryTake");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220);
+            take (rig, 330);
+            rig.hz = 262; rig.head.ppq = 0;
+            rig.recordTake (100);
+            rig.proc.handleUpdateNowIfNeeded(); // the third take's analysis starts; its result isn't in yet
+            juce::MemoryBlock saved;
+            rig.proc.getStateInformation (saved);
+
+            Rig loaded;
+            loaded.setParam ("keepTakes", 1.0f);
+            loaded.proc.setStateInformation (saved.getData(), (int) saved.getSize());
+            juce::MemoryBlock again; // the host asks for state again before the reload's analysis lands
+            loaded.proc.getStateInformation (again);
+            loaded.settle();
+            expectEquals (loaded.proc.getNumTakes(), 3, "saved mid-analysis");
+
+            Rig third;
+            third.proc.setStateInformation (again.getData(), (int) again.getSize());
+            third.settle();
+            expectEquals (third.proc.getNumTakes(), 3, "saved before the reload's analysis landed");
+        }
+
+        beginTest ("olderTakesFollowTheSnap");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220); // A3
+            take (rig, 330); // E4
+            rig.setParam ("snapRoot", 0.0f);
+            rig.setParam ("snapType", (float) (int) v2l::SnapType::ChordMajor); // C E G
+            rig.settle();
+            for (int i = 0; i < 300 && rig.proc.getStatus().contains ("Analyzing"); ++i) { juce::Thread::sleep (10); rig.settle(); }
+            juce::Thread::sleep (300); // older takes are refreshed after the current one
+            rig.settle();
+            rig.proc.handleUpdateNowIfNeeded();
+            rig.proc.useTakeForPhrase (0, 0);
+            const int p = pitch0 (rig);
+            expect (p >= 0 && (p % 12 == 0 || p % 12 == 4 || p % 12 == 7), "take 1's A3 snapped into C major: " + juce::String (p));
+        }
+
+        beginTest ("compedPhraseBorrowsItsTakesDynamics");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            rig.ampStep = 0.97f;
+            take (rig, 220); // fades out over the take
+            rig.ampStep = 1.0f;
+            take (rig, 220); // steady
+            auto minDynamics = [&rig]
+            {
+                auto& p = rig.proc.getPerformance();
+                int lo = 127;
+                if (p.notes.empty()) return -1;
+                for (auto& c : p.dynamics)
+                    if (c.sample >= p.notes.front().startSample && c.sample < p.notes.back().endSample) lo = std::min (lo, c.value);
+                return lo;
+            };
+            const int before = minDynamics();
+            rig.proc.useTakeForPhrase (0, 0);
+            const int after = minDynamics();
+            expect (before > 110 && after < 100, "steady " + juce::String (before) + ", borrowed fade " + juce::String (after));
+            rig.proc.undo();
+            expect (minDynamics() > 110, "undo restores the current take's dynamics");
+        }
+
+        beginTest ("drumsStatusCountsHits");
+        {
+            Rig rig;
+            rig.setParam ("mode", 1.0f);
+            rig.recordTake (100);
+            rig.settle();
+            const auto st = rig.proc.getStatus();
+            expect (st.contains ("hit") && ! st.contains ("No pitch") && ! st.contains ("keyswitches"), st);
         }
 
         beginTest ("keepsAtMostEightTakes");
