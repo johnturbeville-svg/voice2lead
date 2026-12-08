@@ -64,6 +64,10 @@ public:
     bool canUndo() const { return history.canUndo(); }
     bool canRedo() const { return history.canRedo(); }
     void restoreDetected();
+
+    // Comping (message thread): with Keep takes on, every take is kept (max 8; the newest is current).
+    int getNumTakes() const { return (int) kept.size(); }
+    void useTakeForPhrase (int noteIndex, int takeIndex); // one undoable edit
     const v2l::AnalysisResult& getResult() const { return result; }
     const v2l::Performance& getPerformance() const { return performance; }
     const v2l::InstrumentProfile& getProfile() const { return profile; }
@@ -114,6 +118,9 @@ private:
     std::optional<Finished> finished; // written by the worker, collected in handleAsyncUpdate
     v2l::InstrumentProfile profile;
     v2l::DrumMap drumMap;
+    struct KeptTake { v2l::Take take; v2l::Notes notes; };
+    std::vector<KeptTake> kept;     // guarded by dataLock (saved with the project)
+    bool restoringTakes = false;
     v2l::NoteHistory history;              // performance.notes always mirrors history.current()
     v2l::Notes detectedNotes;              // the latest analysis, for "Restore detected take"
     std::optional<v2l::Notes> savedNotes;  // edited notes from a loaded project, applied on the first result

@@ -37,6 +37,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
              std::make_unique<AudioParameterChoice> (ParameterID { "snapType", 1 }, "Snap", snapNames(), 0),
              std::make_unique<AudioParameterChoice> (ParameterID { "feelGrid", 1 }, "Feel grid", feelNames(), 0),
              std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Mode", StringArray { "Lead", "Drums" }, 0),
+             std::make_unique<AudioParameterBool> (ParameterID { "keepTakes", 1 }, "Keep takes", false),
              std::make_unique<AudioParameterFloat> (ParameterID { "feelStrength", 1 }, "Feel strength",
                                                     NormalisableRange<float> (0.0f, 100.0f, 1.0f), 75.0f),
              std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing",
@@ -349,8 +350,20 @@ void Voice2LeadProcessor::applyResult (Finished f)
     {
         const juce::ScopedLock sl (dataLock);
         detectedNotes = f.performance.notes;
-        if (f.newTake || pendingNewTake) history.reset (detectedNotes);
+        const bool isNewTake = f.newTake || pendingNewTake;
+        if (isNewTake) history.reset (detectedNotes);
         else history.push (detectedNotes); // a re-analysis of the same take: undo returns to the edits
+
+        if (isNewTake)
+        {
+            constexpr size_t maxKept = 8;
+            if (params.getRawParameterValue ("keepTakes")->load() > 0.5f || restoringTakes) kept.push_back ({ take, detectedNotes });
+            else kept = { { take, detectedNotes } };
+            while (kept.size() > maxKept) kept.erase (kept.begin()); // drop the oldest
+            restoringTakes = false;
+        }
+        else if (! kept.empty())
+            kept.back().notes = detectedNotes;
         pendingNewTake = false;
         if (savedNotes) { history.push (*savedNotes); savedNotes.reset(); } // project reload: edits on top
         result = std::move (f.result);
@@ -398,6 +411,18 @@ bool Voice2LeadProcessor::redo()
 void Voice2LeadProcessor::restoreDetected()
 {
     applyEdit (detectedNotes);
+}
+
+void Voice2LeadProcessor::useTakeForPhrase (int noteIndex, int takeIndex)
+{
+    if (takeIndex < 0 || takeIndex + 1 >= (int) kept.size()) return; // only older takes; the newest is current
+    const auto& other = kept[(size_t) takeIndex];
+    // Line the takes up by song position: same bars, same timeline.
+    int64_t offset = 0;
+    if (other.take.pos.valid && take.pos.valid && take.pos.bpm > 0)
+        offset = (int64_t) std::llround ((other.take.pos.ppqAtStart - take.pos.ppqAtStart) * 60.0 / take.pos.bpm * take.sampleRate);
+    applyEdit (v2l::compPhrase (performance.notes, noteIndex, other.notes, offset,
+                                (int64_t) (0.05 * take.sampleRate), (int64_t) (0.3 * take.sampleRate)));
 }
 
 void Voice2LeadProcessor::reanalyzeNotes()
@@ -456,6 +481,89 @@ juce::String Voice2LeadProcessor::getStatus() const
     return s;
 }
 
+namespace
+{
+void writeTake (juce::ValueTree& v, const v2l::Take& t)
+{
+    v.setProperty ("sampleRate", t.sampleRate, nullptr);
+    v.setProperty ("posValid", t.pos.valid, nullptr);
+    v.setProperty ("ppq", t.pos.ppqAtStart, nullptr);
+    v.setProperty ("barPpq", t.pos.barStartPpq, nullptr);
+    v.setProperty ("bpm", t.pos.bpm, nullptr);
+    v.setProperty ("tsNum", t.pos.tsNum, nullptr);
+    v.setProperty ("tsDen", t.pos.tsDen, nullptr);
+    // v3: 16-bit samples (takes are stored on the 16-bit grid, so nothing is lost).
+    juce::MemoryBlock pcm (t.audio.size() * sizeof (juce::int16));
+    auto* dst = static_cast<juce::int16*> (pcm.getData());
+    for (size_t i = 0; i < t.audio.size(); ++i) dst[i] = (juce::int16) std::lround (juce::jlimit (-1.0f, 1.0f, t.audio[i]) * 32767.0f);
+    v.setProperty ("audio16", pcm, nullptr);
+}
+
+v2l::Take readTake (const juce::ValueTree& v)
+{
+    v2l::Take t;
+    t.sampleRate = v.getProperty ("sampleRate", 48000.0);
+    t.pos.valid = v.getProperty ("posValid", false);
+    t.pos.ppqAtStart = v.getProperty ("ppq", 0.0);
+    t.pos.barStartPpq = v.getProperty ("barPpq", t.pos.ppqAtStart);
+    t.pos.bpm = v.getProperty ("bpm", 120.0);
+    t.pos.tsNum = v.getProperty ("tsNum", 4);
+    t.pos.tsDen = v.getProperty ("tsDen", 4);
+    if (auto* pcm = v.getProperty ("audio16").getBinaryData())
+    {
+        const auto* src = static_cast<const juce::int16*> (pcm->getData());
+        t.audio.resize (pcm->getSize() / sizeof (juce::int16));
+        for (size_t i = 0; i < t.audio.size(); ++i) t.audio[i] = (float) src[i] / 32767.0f;
+    }
+    else if (auto* mb = v.getProperty ("audio").getBinaryData()) // v1/v2 projects: 32-bit float
+    {
+        t.audio.resize (mb->getSize() / sizeof (float));
+        mb->copyTo (t.audio.data(), 0, t.audio.size() * sizeof (float));
+    }
+    return t;
+}
+
+juce::ValueTree writeNotes (const v2l::Notes& notes)
+{
+    juce::ValueTree list ("notes");
+    for (auto& n : notes)
+    {
+        juce::ValueTree v ("note");
+        v.setProperty ("start", (juce::int64) n.startSample, nullptr);
+        v.setProperty ("end", (juce::int64) n.endSample, nullptr);
+        v.setProperty ("pitch", n.midiPitch, nullptr);
+        v.setProperty ("vel", n.velocity, nullptr);
+        v.setProperty ("art", (int) n.articulation, nullptr);
+        v.setProperty ("slur", n.slurredIn, nullptr);
+        v.setProperty ("low", n.lowConfidence, nullptr);
+        v.setProperty ("conf", n.confidence, nullptr);
+        v.setProperty ("cents", n.centsOff, nullptr);
+        list.appendChild (v, nullptr);
+    }
+    return list;
+}
+
+v2l::Notes readNotes (const juce::ValueTree& list)
+{
+    v2l::Notes loaded;
+    for (const auto& v : list)
+    {
+        v2l::Note n {};
+        n.startSample = (juce::int64) v.getProperty ("start", 0);
+        n.endSample = (juce::int64) v.getProperty ("end", 0);
+        n.midiPitch = juce::jlimit (0, 127, (int) v.getProperty ("pitch", 60));
+        n.velocity = juce::jlimit (1, 127, (int) v.getProperty ("vel", 100));
+        n.articulation = (v2l::Articulation) juce::jlimit (0, (int) v2l::Articulation::Count - 1, (int) v.getProperty ("art", 0));
+        n.slurredIn = v.getProperty ("slur", false);
+        n.lowConfidence = v.getProperty ("low", false);
+        n.confidence = v.getProperty ("conf", 1.0f);
+        n.centsOff = v.getProperty ("cents", 0.0f);
+        if (n.endSample > n.startSample) loaded.push_back (n);
+    }
+    return v2l::transpose (std::move (loaded), {}, 0); // sorts and renumbers
+}
+} // namespace
+
 void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::ValueTree state ("Voice2LeadState");
@@ -463,41 +571,24 @@ void Voice2LeadProcessor::getStateInformation (juce::MemoryBlock& dest)
     state.appendChild (params.copyState(), nullptr);
     {
         const juce::ScopedLock sl (dataLock);
-        state.setProperty ("sampleRate", take.sampleRate, nullptr);
-        state.setProperty ("posValid", take.pos.valid, nullptr);
-        state.setProperty ("ppq", take.pos.ppqAtStart, nullptr);
-        state.setProperty ("barPpq", take.pos.barStartPpq, nullptr);
-        state.setProperty ("bpm", take.pos.bpm, nullptr);
-        state.setProperty ("tsNum", take.pos.tsNum, nullptr);
-        state.setProperty ("tsDen", take.pos.tsDen, nullptr);
-        // v3: 16-bit samples (takes are stored on the 16-bit grid, so nothing is lost).
-        juce::MemoryBlock pcm (take.audio.size() * sizeof (juce::int16));
-        auto* dst = static_cast<juce::int16*> (pcm.getData());
-        for (size_t i = 0; i < take.audio.size(); ++i) dst[i] = (juce::int16) std::lround (juce::jlimit (-1.0f, 1.0f, take.audio[i]) * 32767.0f);
-        state.setProperty ("audio16", pcm, nullptr);
+        writeTake (state, take);
 
         // v2: the edited notes, applied on top of the re-analysis when the project loads. They must belong to
         // the saved take: while a loaded project is still analysing, its own saved notes; while a new take is
         // analysing, nothing (that take has no edits yet, and an empty list would mean "all notes deleted").
         if (savedNotes || ! pendingNewTake)
+            state.appendChild (writeNotes (savedNotes ? *savedNotes : performance.notes), nullptr);
+
+        // Kept takes (comping): every take but the current one, each with the notes detected for it.
+        juce::ValueTree older ("takes");
+        for (size_t i = 0; i + 1 < kept.size(); ++i)
         {
-            juce::ValueTree notes ("notes");
-            for (auto& n : savedNotes ? *savedNotes : performance.notes)
-            {
-                juce::ValueTree v ("note");
-                v.setProperty ("start", (juce::int64) n.startSample, nullptr);
-                v.setProperty ("end", (juce::int64) n.endSample, nullptr);
-                v.setProperty ("pitch", n.midiPitch, nullptr);
-                v.setProperty ("vel", n.velocity, nullptr);
-                v.setProperty ("art", (int) n.articulation, nullptr);
-                v.setProperty ("slur", n.slurredIn, nullptr);
-                v.setProperty ("low", n.lowConfidence, nullptr);
-                v.setProperty ("conf", n.confidence, nullptr);
-                v.setProperty ("cents", n.centsOff, nullptr);
-                notes.appendChild (v, nullptr);
-            }
-            state.appendChild (notes, nullptr);
+            juce::ValueTree v ("take");
+            writeTake (v, kept[i].take);
+            v.appendChild (writeNotes (kept[i].notes), nullptr);
+            older.appendChild (v, nullptr);
         }
+        if (older.getNumChildren() > 0) state.appendChild (older, nullptr);
     }
     juce::MemoryOutputStream out (dest, false);
     state.writeToStream (out);
@@ -511,48 +602,17 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
     const auto p = state.getChildWithName (params.state.getType());
     if (p.isValid()) params.replaceState (p);
 
-    v2l::Take t;
-    t.sampleRate = state.getProperty ("sampleRate", 48000.0);
-    t.pos.valid = state.getProperty ("posValid", false);
-    t.pos.ppqAtStart = state.getProperty ("ppq", 0.0);
-    t.pos.barStartPpq = state.getProperty ("barPpq", t.pos.ppqAtStart);
-    t.pos.bpm = state.getProperty ("bpm", 120.0);
-    t.pos.tsNum = state.getProperty ("tsNum", 4);
-    t.pos.tsDen = state.getProperty ("tsDen", 4);
-    if (auto* pcm = state.getProperty ("audio16").getBinaryData())
-    {
-        const auto* src = static_cast<const juce::int16*> (pcm->getData());
-        t.audio.resize (pcm->getSize() / sizeof (juce::int16));
-        for (size_t i = 0; i < t.audio.size(); ++i) t.audio[i] = (float) src[i] / 32767.0f;
-    }
-    else if (auto* mb = state.getProperty ("audio").getBinaryData()) // v1/v2 projects: 32-bit float
-    {
-        t.audio.resize (mb->getSize() / sizeof (float));
-        mb->copyTo (t.audio.data(), 0, t.audio.size() * sizeof (float));
-    }
+    auto t = readTake (state);
     std::optional<v2l::Notes> loadedNotes;
     if (const auto notes = state.getChildWithName ("notes"); notes.isValid() && ! t.audio.empty())
-    {
-        v2l::Notes loaded;
-        for (const auto& v : notes)
-        {
-            v2l::Note n {};
-            n.startSample = (juce::int64) v.getProperty ("start", 0);
-            n.endSample = (juce::int64) v.getProperty ("end", 0);
-            n.midiPitch = juce::jlimit (0, 127, (int) v.getProperty ("pitch", 60));
-            n.velocity = juce::jlimit (1, 127, (int) v.getProperty ("vel", 100));
-            n.articulation = (v2l::Articulation) juce::jlimit (0, (int) v2l::Articulation::Count - 1, (int) v.getProperty ("art", 0));
-            n.slurredIn = v.getProperty ("slur", false);
-            n.lowConfidence = v.getProperty ("low", false);
-            n.confidence = v.getProperty ("conf", 1.0f);
-            n.centsOff = v.getProperty ("cents", 0.0f);
-            if (n.endSample > n.startSample) loaded.push_back (n);
-        }
-        loadedNotes = v2l::transpose (std::move (loaded), {}, 0); // sorts and renumbers
-    }
+        loadedNotes = readNotes (notes);
     {
         const juce::ScopedLock sl (dataLock);
         savedNotes = std::move (loadedNotes);
+        kept.clear();
+        for (const auto& v : state.getChildWithName ("takes"))
+            kept.push_back ({ readTake (v), readNotes (v.getChildWithName ("notes")) });
+        restoringTakes = ! kept.empty(); // the current take joins them when its analysis lands
     }
     if (! t.audio.empty()) startAnalysis (std::move (t), true);
 }

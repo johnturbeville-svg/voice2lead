@@ -623,6 +623,82 @@ struct StorageTest : juce::UnitTest
 };
 
 static StorageTest storageTest;
+struct CompTest : juce::UnitTest
+{
+    CompTest() : juce::UnitTest ("Comping", "v2l-plugin") {}
+
+    static void take (Rig& rig, double hz)
+    {
+        rig.hz = hz;
+        rig.head.ppq = 0; // each pass records the same bars
+        rig.recordTake (100);
+        rig.settle();
+    }
+
+    static int pitch0 (Rig& rig) { return rig.proc.getPerformance().notes.empty() ? -1 : rig.proc.getPerformance().notes[0].midiPitch; }
+
+    void runTest() override
+    {
+        beginTest ("offReplacesAsBefore");
+        {
+            Rig rig;
+            take (rig, 220);
+            take (rig, 330);
+            expectEquals (rig.proc.getNumTakes(), 1);
+        }
+
+        beginTest ("keepsTakesWhenOn");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220);
+            take (rig, 330);
+            expectEquals (rig.proc.getNumTakes(), 2);
+            expectEquals (pitch0 (rig), 64, "the newest take is current");
+        }
+
+        beginTest ("keepsAtMostEightTakes");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            for (int i = 0; i < 9; ++i) take (rig, 220);
+            expectEquals (rig.proc.getNumTakes(), 8);
+        }
+
+        beginTest ("useTakeForPhraseIsUndoable");
+        {
+            Rig rig;
+            rig.setParam ("keepTakes", 1.0f);
+            take (rig, 220); // take 1: A3 (57)
+            take (rig, 330); // take 2: E4 (64), current
+            rig.proc.useTakeForPhrase (0, 0);
+            expectEquals (pitch0 (rig), 57, "phrase taken from take 1");
+            expect (rig.proc.undo());
+            expectEquals (pitch0 (rig), 64);
+        }
+
+        beginTest ("takesSurviveSaveAndReload");
+        {
+            juce::MemoryBlock state;
+            {
+                Rig rig;
+                rig.setParam ("keepTakes", 1.0f);
+                take (rig, 220);
+                take (rig, 330);
+                rig.proc.getStateInformation (state);
+            }
+            Rig rig2;
+            rig2.proc.setStateInformation (state.getData(), (int) state.getSize());
+            rig2.settle();
+            expectEquals (rig2.proc.getNumTakes(), 2);
+            expectEquals (pitch0 (rig2), 64);
+            rig2.proc.useTakeForPhrase (0, 0);
+            expectEquals (pitch0 (rig2), 57, "older take's notes reloaded");
+        }
+    }
+};
+
 static ProcessorTest processorTest;
+static CompTest compTest;
 static EditsTest editsTest;
 static ClipTest clipTest;

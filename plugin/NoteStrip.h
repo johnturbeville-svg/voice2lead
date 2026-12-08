@@ -19,6 +19,8 @@ public:
 
     std::function<void (v2l::Notes)> onEdit; // one undoable step
     std::function<void()> onUndo, onRedo;
+    std::function<void (int noteIndex, int takeIndex)> onUseTake; // comping
+    int numTakes = 1;                                             // kept takes; the newest is current
 
     /** Label notes as Kick/Snare/Hat (Drums mode), or nullptr for note names. */
     void setDrumLabels (const v2l::DrumMap* map) { drumLabels = map ? std::optional<v2l::DrumMap> (*map) : std::nullopt; repaint(); }

@@ -34,7 +34,7 @@ private:
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
     juce::TextButton previewButton { "Preview" };
     juce::TextButton leadSheetButton { "Lead sheet..." };
-    juce::ToggleButton notesOnlyButton { "Notes only" };
+    juce::ToggleButton notesOnlyButton { "Notes only" }, keepTakesButton { "Keep takes" };
     juce::ComboBox keyBox, snapBox, feelBox, modeBox;
     juce::Slider strengthSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     juce::Slider swingSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
@@ -47,7 +47,7 @@ private:
     NoteStrip noteStrip;
     MidiDragHandle dragHandle;
 
-    std::unique_ptr<Attach::ButtonAttachment> armAttach, notesOnlyAttach;
+    std::unique_ptr<Attach::ButtonAttachment> armAttach, notesOnlyAttach, keepTakesAttach;
     std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach, feelAttach, modeAttach;
     std::unique_ptr<Attach::SliderAttachment> strengthAttach, swingAttach;
     std::unique_ptr<Attach::SliderAttachment> sensitivityAttach, offsetAttach;

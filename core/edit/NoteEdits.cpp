@@ -78,4 +78,26 @@ Notes setArticulation (Notes n, const Selection& s, Articulation a)
         if (valid (n, i)) n[(size_t) i].articulation = a;
     return tidy (std::move (n));
 }
+Notes compPhrase (const Notes& current, int noteIndex, const Notes& other, int64_t otherOffset,
+                  int64_t marginSamples, int64_t phraseGapSamples)
+{
+    if (! valid (current, noteIndex)) return tidy (current);
+
+    // The phrase: neighbours joined by gaps shorter than phraseGapSamples.
+    int first = noteIndex, last = noteIndex;
+    while (first > 0 && current[(size_t) first].startSample - current[(size_t) first - 1].endSample < phraseGapSamples) --first;
+    while (last + 1 < (int) current.size() && current[(size_t) last + 1].startSample - current[(size_t) last].endSample < phraseGapSamples) ++last;
+    const int64_t from = current[(size_t) first].startSample - marginSamples, to = current[(size_t) last].endSample + marginSamples;
+
+    Notes out;
+    for (int i = 0; i < (int) current.size(); ++i)
+        if (i < first || i > last) out.push_back (current[(size_t) i]);
+    for (auto n : other)
+    {
+        n.startSample += otherOffset;
+        n.endSample += otherOffset;
+        if (n.startSample >= from && n.startSample <= to) out.push_back (n);
+    }
+    return tidy (std::move (out));
+}
 } // namespace v2l
