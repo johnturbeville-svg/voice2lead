@@ -477,6 +477,8 @@ juce::String Voice2LeadProcessor::getStatus() const
     else s = isStandalone() ? "Press Record and sing, or Load a WAV"
                             : "Arm, press play in FL and sing";
     if (profileNotice.isNotEmpty()) s = profileNotice + " " + s;
+    if (kept.size() > 1 && ! capture.isCapturing())
+        s << "  |  take " << (int) kept.size() << " of " << (int) kept.size() << " (right-click a note to use an earlier take)";
     if (clipping) s << "  |  Input is clipping: turn the mic gain down";
     return s;
 }

@@ -655,6 +655,7 @@ struct CompTest : juce::UnitTest
             take (rig, 330);
             expectEquals (rig.proc.getNumTakes(), 2);
             expectEquals (pitch0 (rig), 64, "the newest take is current");
+            expect (rig.proc.getStatus().contains ("take 2 of 2"), rig.proc.getStatus());
         }
 
         beginTest ("keepsAtMostEightTakes");

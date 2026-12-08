@@ -2,7 +2,7 @@
 
 Sing, hum or scat a melody and get back a MIDI clip of a convincing tenor sax performance — notes, articulation keyswitches, velocity, CC11 dynamics and small pitch bends — ready to play through Native Instruments Session Horns Pro in FL Studio or PADLAB.
 
-Status: milestones 1–3 plus round 1 of the extras built (30 s 16-bit takes, MP3 import, keep-your-feel, preview, lead sheet). Ready for testing in FL Studio: see [docs/testing/](docs/testing/).
+Status: milestones 1–3 plus two rounds of extras built. Round 1: 30 s 16-bit takes, MP3 import, keep-your-feel, preview, lead sheet. Round 2: scat syllables and growl → articulation, beatbox → drums, comping across kept takes. Ready for testing in FL Studio: see [docs/testing/](docs/testing/).
 
 - Build it: [BUILDING.md](BUILDING.md)
 
