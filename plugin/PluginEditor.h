@@ -31,6 +31,7 @@ private:
     juce::TextButton saveButton { "Save .mid..." };
     juce::TextButton profileButton { "Profile..." };
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
+    juce::TextButton previewButton { "Preview" };
     juce::ToggleButton notesOnlyButton { "Notes only" };
     juce::ComboBox keyBox, snapBox, feelBox;
     juce::Slider strengthSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };

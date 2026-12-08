@@ -103,6 +103,7 @@ Voice2LeadProcessor::~Voice2LeadProcessor()
 void Voice2LeadProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     mono.assign ((size_t) juce::jmax (samplesPerBlock, 512), 0.0f);
+    previewBuf.assign (mono.size(), 0.0f);
     if (capture.isCapturing()) finishCapture(); // re-prepared mid-take (e.g. rate change): keep what we have
     if (! takePending) capture.prepare (sampleRate, maxTakeSeconds); // otherwise handleAsyncUpdate re-prepares
 }
@@ -124,6 +125,14 @@ void Voice2LeadProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float peak = buffer.getMagnitude (0, n);
     inputPeak = juce::jmax (peak, inputPeak.load() * 0.9f);
     if (peak >= 0.99f) clipping = true;
+
+    // The preview is mixed in when this function returns, after the voice has been captured.
+    struct MixPreviewOnExit
+    {
+        Voice2LeadProcessor& p;
+        juce::AudioBuffer<float>& b;
+        ~MixPreviewOnExit() { p.mixPreview (b); }
+    } mixOnExit { *this, buffer };
 
     // Decide whether this block starts, continues or ends a take.
     bool record = false;
@@ -191,6 +200,39 @@ void Voice2LeadProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     }
 }
 
+void Voice2LeadProcessor::mixPreview (juce::AudioBuffer<float>& buffer)
+{
+    if (! preview.isPlaying() || previewBuf.empty()) return;
+    const juce::SpinLock::ScopedTryLockType lock (previewLock);
+    if (! lock.isLocked()) return; // the sequence is being swapped: skip one block
+    const int n = buffer.getNumSamples();
+    for (int start = 0; start < n; start += (int) previewBuf.size())
+    {
+        const int len = juce::jmin ((int) previewBuf.size(), n - start);
+        std::fill (previewBuf.begin(), previewBuf.begin() + len, 0.0f);
+        preview.render (previewBuf.data(), len, getSampleRate());
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            buffer.addFrom (ch, start, previewBuf.data(), len);
+    }
+}
+
+void Voice2LeadProcessor::startPreview()
+{
+    auto clip = makeClip();
+    clip.convertTimestampTicksToSeconds();
+    juce::MidiMessageSequence merged;
+    for (int t = 0; t < clip.getNumTracks(); ++t) merged.addSequence (*clip.getTrack (t), 0.0);
+    merged.updateMatchedPairs();
+
+    std::vector<int> ks;
+    for (int k : profile.keyswitch) if (k >= 0) ks.push_back (k);
+    {
+        const juce::SpinLock::ScopedLockType lock (previewLock);
+        preview.setSequence (std::move (merged), std::move (ks), profile.keyswitch[(size_t) v2l::Articulation::Vibrato]);
+    }
+    preview.start();
+}
+
 void Voice2LeadProcessor::finishCapture()
 {
     capture.stop();
@@ -243,7 +285,7 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
     const auto snap = (v2l::SnapType) (int) params.getRawParameterValue ("snapType")->load();
     const int gen = ++generation;
     analyzing = true;
-    if (newTake) ++takeId;
+    if (newTake) { ++takeId; preview.stop(); }
     {
         const juce::ScopedLock sl (dataLock);
         take = t;

@@ -102,7 +102,9 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     noteStrip.onEdit = [this] (v2l::Notes n) { proc.applyEdit (std::move (n)); };
     noteStrip.onUndo = [this] { proc.undo(); };
     noteStrip.onRedo = [this] { proc.redo(); };
-    for (auto* b : { &undoButton, &redoButton, &restoreButton }) addAndMakeVisible (b);
+    for (auto* b : { &undoButton, &redoButton, &restoreButton, &previewButton }) addAndMakeVisible (b);
+    previewButton.onClick = [this] { if (proc.isPreviewing()) proc.stopPreview(); else proc.startPreview(); };
+    previewButton.setTooltip ("Hear the clip with a simple built-in sax-like sound (keyswitches are silent)");
     undoButton.onClick = [this] { proc.undo(); };
     redoButton.onClick = [this] { proc.redo(); };
     restoreButton.onClick = [this] { proc.restoreDetected(); };
@@ -145,6 +147,8 @@ void Voice2LeadEditor::timerCallback()
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());
     restoreButton.setEnabled (! proc.getTake().audio.empty());
+    previewButton.setEnabled (! proc.getPerformance().notes.empty());
+    previewButton.setButtonText (proc.isPreviewing() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x96\xb6 Preview"));
     repaint (meterArea);
 }
 
@@ -255,6 +259,8 @@ void Voice2LeadEditor::resized()
     dragHandle.setBounds (bottom.removeFromRight (140).reduced (2));
     bottom.removeFromRight (8);
     restoreButton.setBounds (bottom.removeFromRight (90).reduced (2));
+    previewButton.setBounds (bottom.removeFromLeft (120).reduced (2));
+    bottom.removeFromLeft (8);
     redoButton.setBounds (bottom.removeFromRight (70).reduced (2));
     undoButton.setBounds (bottom.removeFromRight (70).reduced (2));
     bottom.removeFromRight (8);

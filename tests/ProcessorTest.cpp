@@ -47,7 +47,7 @@ struct Rig
         prm->setValueNotifyingHost (prm->convertTo0to1 (plainValue));
     }
 
-    void block (float amp = 0.5f)
+    float block (float amp = 0.5f) // returns the output peak
     {
         juce::AudioBuffer<float> buf (2, 512);
         for (int i = 0; i < 512; ++i)
@@ -59,6 +59,7 @@ struct Rig
         }
         proc.processBlock (buf, midi);
         if (head.playing) head.ppq += 512.0 / 48000.0 * 2.0; // 120 BPM
+        return buf.getMagnitude (0, 512);
     }
 
     void recordTake (int blocks)
@@ -515,6 +516,32 @@ struct StorageTest : juce::UnitTest
             rig.setParam ("feelStrength", 100.0f);
             expect (asSung != 480 && firstOn() == 480, juce::String (asSung) + " -> " + juce::String (firstOn()));
             wav.deleteFile();
+        }
+
+        beginTest ("previewAudioReachesOutput");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            rig.proc.startPreview();
+            expect (rig.proc.isPreviewing());
+            float loudest = 0;
+            for (int i = 0; i < 60; ++i) loudest = std::max (loudest, rig.block (0.0f));
+            expect (loudest > 0.01f, "preview is heard: " + juce::String (loudest));
+            rig.proc.stopPreview();
+            rig.block (0.0f);
+            expectEquals (rig.block (0.0f), 0.0f, "silent after stop");
+        }
+
+        beginTest ("newTakeStopsPreview");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            rig.proc.startPreview();
+            rig.recordTake (100);
+            rig.settle();
+            expect (! rig.proc.isPreviewing());
         }
 
         beginTest ("importsMp3");

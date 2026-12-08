@@ -7,6 +7,7 @@
 #include "mapping/Snap.h"
 #include "midi/MidiExport.h"
 #include "edit/NoteHistory.h"
+#include "preview/PreviewSynth.h"
 #include "CaptureBuffer.h"
 #include <optional>
 
@@ -66,6 +67,11 @@ public:
     const v2l::InstrumentProfile& getProfile() const { return profile; }
     static juce::File getProfileFile();
     juce::MidiFile makeClip() const; // what Drag MIDI and Save .mid write
+
+    // Built-in preview voice (message thread).
+    void startPreview();
+    void stopPreview() { preview.stop(); }
+    bool isPreviewing() const { return preview.isPlaying(); }
     const v2l::Take& getTake() const { return take; }
     int getTakeId() const { return takeId; } // changes with every new take (not with edits)
     float getInputPeak() const { return inputPeak.load(); }
@@ -80,11 +86,14 @@ private:
     void loadProfile();
     void startAnalysis (v2l::Take t, bool newTake);
     void notesChanged();
+    void mixPreview (juce::AudioBuffer<float>& buffer); // audio thread
     void applyResult (Finished f);
     void finishCapture();
 
     v2l::CaptureBuffer capture;
-    std::vector<float> mono;
+    std::vector<float> mono, previewBuf;
+    v2l::PreviewSynth preview;
+    juce::SpinLock previewLock; // setSequence (message thread) vs render (audio thread)
     std::atomic<float> inputPeak { 0.0f };
     std::atomic<bool> manualRecord { false }, takePending { false }, clipping { false };
     bool wasPlaying = false;
