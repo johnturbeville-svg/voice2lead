@@ -554,6 +554,64 @@ struct StorageTest : juce::UnitTest
             expect (tenor.contains ("Tenor Sax") && tenor.contains ("<step>B</step>"), "A3 concert is written B4 for tenor");
         }
 
+        beginTest ("drumsModeClipIsDrumNotes");
+        {
+            auto decay = [] (synth::Sig s, double tau) { for (size_t i = 0; i < s.size(); ++i) s[i] *= (float) std::exp (-(double) i / 44100 / tau); return s; };
+            auto kick = decay (synth::sine (60, 0.25, 44100, 0.8f), 0.08);
+            auto hat = synth::noise (0.1, 44100, 0.6f);
+            float lp = 0;
+            for (auto& x : hat) { lp += 0.2f * (x - lp); x -= lp; }
+            hat = decay (hat, 0.02);
+            auto wav = writeWav (synth::concat ({ synth::silence (0.05, 44100), kick, synth::silence (0.15, 44100), hat, synth::silence (0.2, 44100) }), 44100);
+            Rig rig;
+            rig.setParam ("mode", 1.0f); // Drums
+            rig.proc.loadAudioFile (wav);
+            rig.settle();
+            std::vector<int> pitches;
+            bool extras = false;
+            const auto clip = rig.proc.makeClip();
+            for (auto* e : *clip.getTrack (1))
+            {
+                if (e->message.isNoteOn()) pitches.push_back (e->message.getNoteNumber());
+                extras = extras || e->message.isController() || e->message.isPitchWheel();
+            }
+            expect (pitches == std::vector<int> { 36, 42 }, "kick then hat");
+            expect (! extras, "drum clips are plain notes");
+            expect (rig.proc.makeLeadSheet (false).isEmpty(), "no lead sheet for drums");
+            wav.deleteFile();
+        }
+
+        beginTest ("modeSwitchReanalyses");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            expectEquals (rig.proc.getPerformance().notes.at (0).midiPitch, 57);
+            rig.setParam ("mode", 1.0f);
+            rig.settle();
+            for (auto& n : rig.proc.getPerformance().notes) expect (n.midiPitch == 36 || n.midiPitch == 38 || n.midiPitch == 42);
+            rig.setParam ("mode", 0.0f);
+            rig.settle();
+            expectEquals (rig.proc.getPerformance().notes.at (0).midiPitch, 57);
+        }
+
+        beginTest ("growlNoteGetsGrowlKeyswitch");
+        {
+            auto s = synth::sine (220, 0.8, 44100, 0.5f);
+            for (size_t i = 0; i < s.size(); ++i) s[i] *= (float) ((1.0 + 0.6 * std::sin (synth::twoPi * 30.0 * (double) i / 44100)) / 1.6);
+            auto wav = writeWav (s, 44100);
+            Rig rig;
+            rig.proc.loadAudioFile (wav);
+            rig.settle();
+            expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].articulation == v2l::Articulation::Growl);
+            const int ks = rig.proc.getProfile().keyswitch[(size_t) v2l::Articulation::Growl];
+            bool sawKs = false;
+            const auto clip = rig.proc.makeClip();
+            for (auto* e : *clip.getTrack (1)) sawKs = sawKs || (e->message.isNoteOn() && e->message.getNoteNumber() == ks);
+            expect (sawKs, "growl keyswitch " + juce::String (ks));
+            wav.deleteFile();
+        }
+
         beginTest ("importsMp3");
         {
             Rig rig;

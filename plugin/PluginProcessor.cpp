@@ -36,6 +36,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
                                                      StringArray { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" }, 0),
              std::make_unique<AudioParameterChoice> (ParameterID { "snapType", 1 }, "Snap", snapNames(), 0),
              std::make_unique<AudioParameterChoice> (ParameterID { "feelGrid", 1 }, "Feel grid", feelNames(), 0),
+             std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Mode", StringArray { "Lead", "Drums" }, 0),
              std::make_unique<AudioParameterFloat> (ParameterID { "feelStrength", 1 }, "Feel strength",
                                                     NormalisableRange<float> (0.0f, 100.0f, 1.0f), 75.0f),
              std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing",
@@ -50,7 +51,7 @@ Voice2LeadProcessor::Voice2LeadProcessor()
       params (*this, nullptr, "Params", makeLayout())
 {
     loadProfile();
-    for (auto* id : { "sensitivity", "snapRoot", "snapType" }) params.addParameterListener (id, this);
+    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode" }) params.addParameterListener (id, this);
 }
 
 juce::File Voice2LeadProcessor::getProfileFile()
@@ -69,6 +70,13 @@ void Voice2LeadProcessor::loadProfile()
         file.replaceWithText (v2l::profileToJson (profile)); // so John can edit the keyswitches
         return;
     }
+    // The drum map lives next to the profile and works the same way.
+    const auto drumFile = getDrumMapFile();
+    juce::StringArray badDrums;
+    if (! drumFile.existsAsFile()) drumFile.replaceWithText (v2l::drumMapToJson (drumMap));
+    else if (! v2l::drumMapFromJson (drumFile.loadFileAsString(), drumMap, &badDrums)) profileNotice = "Drum map unreadable: using General MIDI.";
+    else if (! badDrums.isEmpty()) profileNotice = "Drum map: ignored " + badDrums.joinIntoString (", ") + " (must be numbers).";
+
     juce::StringArray bad;
     if (! v2l::profileFromJson (file.loadFileAsString(), profile, &bad))
         profileNotice = "Profile file unreadable: using defaults.";
@@ -90,6 +98,7 @@ juce::MidiFile Voice2LeadProcessor::makeClip() const
 
 juce::String Voice2LeadProcessor::makeLeadSheet (bool tenorBb) const
 {
+    if (isDrumsMode()) return {}; // a lead sheet is for the melody
     using S = v2l::SnapType;
     const auto snap = (S) (int) params.getRawParameterValue ("snapType")->load();
     v2l::LeadSheetOptions o;
@@ -103,7 +112,7 @@ juce::String Voice2LeadProcessor::makeLeadSheet (bool tenorBb) const
 v2l::ExportOptions Voice2LeadProcessor::exportOptions() const
 {
     v2l::ExportOptions o;
-    o.notesOnly = params.getRawParameterValue ("notesOnly")->load() > 0.5f;
+    o.notesOnly = isDrumsMode() || params.getRawParameterValue ("notesOnly")->load() > 0.5f; // drums: plain hits
     o.grid = (v2l::FeelGrid) (int) params.getRawParameterValue ("feelGrid")->load();
     o.strength = params.getRawParameterValue ("feelStrength")->load() / 100.0f;
     o.swing = params.getRawParameterValue ("swing")->load() / 100.0f;
@@ -112,7 +121,7 @@ v2l::ExportOptions Voice2LeadProcessor::exportOptions() const
 
 Voice2LeadProcessor::~Voice2LeadProcessor()
 {
-    for (auto* id : { "sensitivity", "snapRoot", "snapType" }) params.removeParameterListener (id, this);
+    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode" }) params.removeParameterListener (id, this);
     pool.removeAllJobs (true, 30000); // the worker writes into this object; let it finish first
     cancelPendingUpdate();
 }
@@ -246,6 +255,8 @@ void Voice2LeadProcessor::startPreview()
     {
         const juce::SpinLock::ScopedLockType lock (previewLock);
         preview.setSequence (std::move (merged), std::move (ks), profile.keyswitch[(size_t) v2l::Articulation::Vibrato]);
+        if (isDrumsMode()) preview.setDrumNotes (drumMap.kick, drumMap.snare, drumMap.hihat);
+        else preview.setDrumNotes (-1, -1, -1);
     }
     preview.start();
 }
@@ -309,13 +320,19 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
         pendingNewTake = pendingNewTake || newTake; // a superseded new-take analysis still starts a new history
     }
 
-    pool.addJob ([this, t = std::move (t), sensitivity, root, snap, gen, newTake, prof = profile]
+    const bool drums = isDrumsMode();
+    pool.addJob ([this, t = std::move (t), sensitivity, root, snap, gen, newTake, drums, prof = profile, map = drumMap]
     {
         Finished f;
         f.newTake = newTake;
         f.result = v2l::analyzeTake (t, sensitivity);
-        f.performance = v2l::mapPerformance (f.result.notes, f.result.frames, t, prof);
-        v2l::snapNotes (f.performance.notes, root, snap); // after mapping: gestures and bends stay relative to the sung pitch
+        if (drums)
+            f.performance.notes = v2l::drumNotes (v2l::detectDrums (t, f.result), map, t.sampleRate); // beatbox → drum hits
+        else
+        {
+            f.performance = v2l::mapPerformance (f.result.notes, f.result.frames, t, prof, f.result.envelope);
+            v2l::snapNotes (f.performance.notes, root, snap); // after mapping: gestures and bends stay relative to the sung pitch
+        }
         {
             const juce::ScopedLock sl (dataLock);
             finished = std::move (f);

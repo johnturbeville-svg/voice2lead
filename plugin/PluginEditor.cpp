@@ -30,6 +30,11 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
         armAttach = std::make_unique<Attach::ButtonAttachment> (proc.params, "armed", armButton);
     }
 
+    addAndMakeVisible (modeBox);
+    modeBox.addItemList ({ "Lead", "Drums" }, 1);
+    modeAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "mode", modeBox);
+    modeBox.setTooltip ("Lead: sing a melody. Drums: beatbox kick, snare and hi-hat (notes from DrumMap.json)");
+
     for (auto* b : { &loadButton, &saveButton }) addAndMakeVisible (b);
     loadButton.onClick = [this] { chooseFileToLoad(); };
     saveButton.onClick = [this] { chooseFileToSave(); };
@@ -144,6 +149,7 @@ Voice2LeadEditor::~Voice2LeadEditor()
 
 void Voice2LeadEditor::refreshFromResult()
 {
+    noteStrip.setDrumLabels (proc.isDrumsMode() ? &proc.getDrumMap() : nullptr);
     noteStrip.setNotes (proc.getTake(), proc.getPerformance().notes, proc.getTakeId());
     const bool hasNotes = ! proc.getPerformance().notes.empty();
     dragHandle.setEnabled (hasNotes);
@@ -161,7 +167,9 @@ void Voice2LeadEditor::timerCallback()
     redoButton.setEnabled (proc.canRedo());
     restoreButton.setEnabled (! proc.getTake().audio.empty());
     previewButton.setEnabled (! proc.getPerformance().notes.empty());
-    leadSheetButton.setEnabled (! proc.getPerformance().notes.empty());
+    const bool drums = proc.isDrumsMode();
+    leadSheetButton.setEnabled (! drums && ! proc.getPerformance().notes.empty());
+    for (auto* c : { (juce::Component*) &keyBox, (juce::Component*) &snapBox, (juce::Component*) &notesOnlyButton }) c->setEnabled (! drums);
     previewButton.setButtonText (proc.isPreviewing() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x96\xb6 Preview"));
     repaint (meterArea);
 }
@@ -251,6 +259,7 @@ void Voice2LeadEditor::resized()
     auto first = controls.removeFromLeft (110);
     (proc.isStandalone() ? static_cast<juce::Component&> (recordButton) : armButton).setBounds (first.removeFromTop (38).reduced (0, 2));
     loadButton.setBounds (first.removeFromTop (38).reduced (0, 2));
+    modeBox.setBounds (first.removeFromTop (36).reduced (0, 3));
     controls.removeFromLeft (12);
 
     for (auto [s, l] : { std::pair { &sensitivity, &sensitivityLabel }, std::pair { &offset, &offsetLabel } })

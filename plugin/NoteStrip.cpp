@@ -142,7 +142,9 @@ void NoteStrip::paint (juce::Graphics& g)
             g.setColour (juce::Colour (0xff4aa3df));
             g.drawRoundedRectangle (r.expanded (1.5f), 4.0f, 2.5f);
         }
-        juce::String label = juce::MidiMessage::getMidiNoteName (juce::jlimit (0, 127, n.midiPitch + offset), true, true, 4);
+        const int shown = juce::jlimit (0, 127, n.midiPitch + offset);
+        juce::String label = juce::MidiMessage::getMidiNoteName (shown, true, true, 4);
+        if (drumLabels) label = shown == drumLabels->kick ? "Kick" : shown == drumLabels->snare ? "Snare" : shown == drumLabels->hihat ? "Hat" : label;
         if (const juce::String tag = v2l::articulationTag (n.articulation); tag.isNotEmpty()) label << " " << tag;
         g.setColour (juce::Colours::black);
         g.drawText (label, r.reduced (3.0f, 0.0f), juce::Justification::centredLeft, false);

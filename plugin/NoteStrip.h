@@ -4,6 +4,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Analyzer.h"
 #include "edit/NoteEdits.h"
+#include "drums/Drums.h"
+#include <optional>
 
 /** Waveform outline plus the performance's notes on a pitch axis, editable with mouse, menu and keys.
     Low-confidence notes are outlined in amber, selected notes in blue. */
@@ -17,6 +19,9 @@ public:
 
     std::function<void (v2l::Notes)> onEdit; // one undoable step
     std::function<void()> onUndo, onRedo;
+
+    /** Label notes as Kick/Snare/Hat (Drums mode), or nullptr for note names. */
+    void setDrumLabels (const v2l::DrumMap* map) { drumLabels = map ? std::optional<v2l::DrumMap> (*map) : std::nullopt; repaint(); }
 
     void paint (juce::Graphics&) override;
     void resized() override { buildPeaks(); }
@@ -42,6 +47,7 @@ private:
     v2l::Selection selection;
     v2l::Notes lastEmitted; // our own last edit, to tell it apart from undo/re-analysis
     int shownTakeId = -1;
+    std::optional<v2l::DrumMap> drumLabels;
     int lo = 48, hi = 72;     // pitch range on screen, fixed while dragging
     bool dragging = false;
     int dragSemitones = 0;
