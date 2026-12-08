@@ -12,6 +12,8 @@
 class NoteStrip : public juce::Component, public juce::SettableTooltipClient
 {
 public:
+    void focusGained (FocusChangeType) override { repaint(); } // the focus ring follows focus
+    void focusLost (FocusChangeType) override { repaint(); }
     NoteStrip() { setWantsKeyboardFocus (true); }
 
     /** takeId changes with every new take; the selection is kept only across this view's own edits. */

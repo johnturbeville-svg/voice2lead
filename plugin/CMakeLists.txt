@@ -13,7 +13,11 @@ target_sources(Voice2Lead PRIVATE
     PluginProcessor.cpp
     PluginEditor.cpp
     NoteStrip.cpp
-    MidiDragHandle.cpp)
+    MidiDragHandle.cpp
+    VrfxLook.cpp)
+
+juce_add_binary_data(v2l_assets SOURCES ${CMAKE_SOURCE_DIR}/assets/vrfx-portrait.png)
+set_target_properties(v2l_assets PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_include_directories(Voice2Lead PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -26,6 +30,7 @@ target_compile_definitions(Voice2Lead PUBLIC
 target_link_libraries(Voice2Lead
     PRIVATE
         v2l_core
+        v2l_assets
         juce::juce_audio_utils
         juce::juce_audio_formats
     PUBLIC

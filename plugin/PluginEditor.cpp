@@ -3,17 +3,30 @@
 
 namespace
 {
-const juce::Colour background (0xff0b0d10), panel (0xff1b2026), chrome (0xffc9d1d9);
+const juce::Colour panel (0xff1b2026);
 
 juce::FontOptions labelFont (float size = 17.0f) { return juce::FontOptions (size, juce::Font::bold); }
 } // namespace
 
 Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
-    auto& lf = getLookAndFeel();
-    lf.setColour (juce::Slider::rotarySliderFillColourId, chrome);
-    lf.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
-    lf.setColour (juce::TextButton::buttonColourId, panel);
+    setLookAndFeel (&look);
+    for (auto* s : { &sensitivity, &offset, &strengthSlider, &swingSlider })
+        s->setWantsKeyboardFocus (true); // Tab reaches them; the arrow keys turn them
+
+    // Tab goes panel by panel, top to bottom inside each; a mouse click doesn't leave a focus ring behind.
+    int order = 1;
+    for (juce::Component* c : std::initializer_list<juce::Component*> {
+             &armButton, &recordButton, &loadButton, &modeBox, &sensitivity, &offset, &keyBox, &snapBox,
+             &notesOnlyButton, &profileButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
+             &previewButton, &undoButton, &redoButton, &restoreButton, &saveButton, &leadSheetButton })
+    {
+        c->setExplicitFocusOrder (order++);
+        if (c != &noteStrip) c->setMouseClickGrabsKeyboardFocus (false);
+    }
+    addAndMakeVisible (logoBar);
+    armButton.setColour (juce::ToggleButton::tickColourId, vrfx::ledRec);
+    recordButton.setColour (juce::TextButton::buttonOnColourId, vrfx::ledRec);
 
     if (proc.isStandalone())
     {
@@ -58,7 +71,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
 
     addAndMakeVisible (status);
     status.setFont (labelFont (17.0f));
-    status.setColour (juce::Label::backgroundColourId, panel);
+    status.setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack); // glass drawn behind it
     status.setColour (juce::Label::textColourId, juce::Colours::white);
 
     // Snap to key: the processor re-runs the analysis whenever Key or Snap changes.
@@ -121,6 +134,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
         juce::PopupMenu m;
         m.addItem (1, "Concert pitch");
         m.addItem (2, juce::String::fromUTF8 ("Tenor sax in B\xe2\x99\xad (written a 9th up)"));
+        m.setLookAndFeel (&look);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&leadSheetButton),
                          [safe = juce::Component::SafePointer<Voice2LeadEditor> (this)] (int choice)
                          {
@@ -142,13 +156,15 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     refreshFromResult();
 
     setResizable (true, true);
-    setResizeLimits (1100, 330, 2000, 1000);
-    setSize (1120, 380);
+    setResizeLimits (1100, 380, 2000, 1000);
+    setSize (1120, 440);
     startTimerHz (30);
 }
 
 Voice2LeadEditor::~Voice2LeadEditor()
 {
+    juce::PopupMenu::dismissAllActiveMenus(); // open menus use our look: close them before it goes
+    setLookAndFeel (nullptr);
     proc.onNotesChanged = nullptr;
 }
 
@@ -167,7 +183,10 @@ void Voice2LeadEditor::timerCallback()
 {
     status.setText (proc.getStatus(), juce::dontSendNotification);
     if (proc.isStandalone())
+    {
         recordButton.setButtonText (proc.isRecording() ? "Stop" : "Record");
+        recordButton.setToggleState (proc.isRecording(), juce::dontSendNotification);
+    }
     meterLevel = proc.getInputPeak();
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());
@@ -176,6 +195,7 @@ void Voice2LeadEditor::timerCallback()
     const bool drums = proc.isDrumsMode();
     leadSheetButton.setEnabled (! drums && ! proc.getPerformance().notes.empty());
     for (auto* c : { (juce::Component*) &keyBox, (juce::Component*) &snapBox, (juce::Component*) &notesOnlyButton }) c->setEnabled (! drums);
+    previewButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
     previewButton.setButtonText (proc.isPreviewing() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x96\xb6 Preview"));
     repaint (meterArea);
 }
@@ -236,63 +256,70 @@ void Voice2LeadEditor::saveLeadSheet (bool tenorBb)
 
 void Voice2LeadEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (background);
-
-    // Top bar: product name and VR.FX wordmark (the full logo lockup comes in milestone 4).
-    auto top = getLocalBounds().removeFromTop (40).reduced (12, 6);
-    g.setColour (juce::Colours::white);
-    g.setFont (labelFont (24.0f));
-    g.drawText ("Voice2Lead", top, juce::Justification::centredLeft);
-    g.setColour (chrome);
-    g.drawText ("VR.FX", top, juce::Justification::centredRight);
+    vrfx::fillSatin (g, getLocalBounds());
+    for (auto& p : panels) // shaded panels behind each control group
+    {
+        g.setColour (juce::Colour (0xc00a0c0f));
+        g.fillRoundedRectangle (p.toFloat(), 8.0f);
+        g.setColour (juce::Colour (0xff3d444c));
+        g.drawRoundedRectangle (p.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    }
+    vrfx::fillGlass (g, status.getBounds().toFloat(), 5.0f);
 
     // Input meter.
-    g.setColour (panel);
-    g.fillRoundedRectangle (meterArea.toFloat(), 4.0f);
+    vrfx::fillGlass (g, meterArea.toFloat(), 4.0f);
     const float level = juce::jlimit (0.0f, 1.0f, meterLevel);
     auto fill = meterArea.toFloat().reduced (3.0f);
     fill = fill.removeFromBottom (fill.getHeight() * level);
-    g.setColour (level > 0.95f ? juce::Colours::red : juce::Colour (0xff5fd38d));
+    g.setColour (level > 0.95f ? vrfx::ledRec : vrfx::ledOn);
     g.fillRoundedRectangle (fill, 2.0f);
 }
 
 void Voice2LeadEditor::resized()
 {
+    logoBar.setBounds (getLocalBounds().removeFromTop (74).reduced (8, 6));
     auto r = getLocalBounds().reduced (12);
-    r.removeFromTop (34);
+    r.removeFromTop (64);
 
-    auto controls = r.removeFromTop (112);
-    auto first = controls.removeFromLeft (110);
+    // Control groups, each on its own shaded panel so the labels stay easy to read.
+    panels.clear();
+    auto controls = r.removeFromTop (128);
+    auto group = [&] (int width)
+    {
+        auto g = controls.removeFromLeft (width + 16);
+        controls.removeFromLeft (8);
+        panels.push_back (g);
+        return g.reduced (8, 8);
+    };
+
+    auto input = group (344);
+    auto first = input.removeFromLeft (110);
     (proc.isStandalone() ? static_cast<juce::Component&> (recordButton) : armButton).setBounds (first.removeFromTop (38).reduced (0, 2));
     loadButton.setBounds (first.removeFromTop (38).reduced (0, 2));
     modeBox.setBounds (first.removeFromTop (36).reduced (0, 3));
-    controls.removeFromLeft (12);
-
+    input.removeFromLeft (12);
     for (auto [s, l] : { std::pair { &sensitivity, &sensitivityLabel }, std::pair { &offset, &offsetLabel } })
     {
-        auto col = controls.removeFromLeft (100);
+        auto col = input.removeFromLeft (100);
         l->setBounds (col.removeFromTop (20));
         s->setBounds (col);
     }
-    meterArea = controls.removeFromLeft (22).withTrimmedLeft (4).reduced (0, 4);
-    controls.removeFromLeft (14);
+    meterArea = input.removeFromLeft (22).withTrimmedLeft (4).reduced (0, 4);
 
-    auto keyCol = controls.removeFromLeft (190);
+    auto keyCol = group (190);
     for (auto [box, label] : { std::pair { &keyBox, &keyLabel }, std::pair { &snapBox, &snapLabel } })
     {
         auto row = keyCol.removeFromTop (40).reduced (0, 3);
         label->setBounds (row.removeFromLeft (50));
         box->setBounds (row);
     }
-    controls.removeFromLeft (14);
 
-    auto lastCol = controls.removeFromLeft (130);
+    auto lastCol = group (130);
     notesOnlyButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
     profileButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
     keepTakesButton.setBounds (lastCol.removeFromTop (36).reduced (0, 3));
-    controls.removeFromLeft (14);
 
-    auto feelCol = controls.removeFromLeft (230);
+    auto feelCol = group (230);
     for (auto [comp, label] : { std::pair<juce::Component*, juce::Label*> { &feelBox, &feelLabel },
                                 std::pair<juce::Component*, juce::Label*> { &strengthSlider, &strengthLabel },
                                 std::pair<juce::Component*, juce::Label*> { &swingSlider, &swingLabel } })
@@ -301,6 +328,7 @@ void Voice2LeadEditor::resized()
         label->setBounds (row.removeFromLeft (76));
         comp->setBounds (row);
     }
+    r.removeFromTop (8);
 
     auto bottom = r.removeFromBottom (40);
     leadSheetButton.setBounds (bottom.removeFromRight (130).reduced (2));
@@ -314,6 +342,7 @@ void Voice2LeadEditor::resized()
     undoButton.setBounds (bottom.removeFromRight (70).reduced (2));
     bottom.removeFromRight (8);
     status.setBounds (bottom.reduced (0, 2));
+    status.setBorderSize ({ 1, 10, 1, 10 });
 
     r.removeFromBottom (6);
     noteStrip.setBounds (r);

@@ -1,4 +1,5 @@
 #include "NoteStrip.h"
+#include "VrfxLook.h"
 
 namespace
 {
@@ -89,18 +90,13 @@ int64_t NoteStrip::sampleAt (float x) const
 void NoteStrip::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff101418));
-    g.fillRoundedRectangle (area, 6.0f);
-    if (hasKeyboardFocus (false))
-    {
-        g.setColour (juce::Colour (0x40c9d1d9));
-        g.drawRoundedRectangle (area.reduced (1.0f), 6.0f, 2.0f);
-    }
+    vrfx::fillGlass (g, area, 6.0f);
+    if (hasKeyboardFocus (false)) vrfx::drawFocus (g, area, 6.0f);
 
     if (audio.empty())
     {
-        g.setColour (juce::Colours::grey);
-        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.setColour (juce::Colour (0xffaab2ba));
+        g.setFont (vrfx::bold (20.0f));
         g.drawText ("Your notes will appear here", getLocalBounds(), juce::Justification::centred);
         return;
     }
@@ -253,6 +249,7 @@ void NoteStrip::showMenu (int hit, int64_t sample)
 
     const auto minSamples = (int64_t) (minSplitSec * sampleRate);
     const auto hitStart = hit >= 0 ? notes[(size_t) hit].startSample : -1;
+    m.setLookAndFeel (&getLookAndFeel());
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
                      [safe = juce::Component::SafePointer<NoteStrip> (this), hit, hitStart, sample, minSamples] (int choice)
                      {

@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "NoteStrip.h"
 #include "MidiDragHandle.h"
+#include "VrfxLook.h"
 
 class Voice2LeadEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -24,6 +25,8 @@ private:
     void saveLeadSheet (bool tenorBb);
 
     Voice2LeadProcessor& proc;
+    VrfxLookAndFeel look; // before the controls: it outlives them
+    LogoBar logoBar;
     using Attach = juce::AudioProcessorValueTreeState;
 
     juce::ToggleButton armButton { "Arm" };
@@ -55,6 +58,7 @@ private:
 
     juce::TooltipWindow tooltips { this, 600 };
     juce::Rectangle<int> meterArea;
+    std::vector<juce::Rectangle<int>> panels;
     float meterLevel = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Voice2LeadEditor)
