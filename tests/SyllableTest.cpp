@@ -1,3 +1,4 @@
+#include "TestProfile.h"
 #include <juce_core/juce_core.h>
 #include "Synth.h"
 #include "Analyzer.h"
@@ -17,7 +18,7 @@ Out run (synth::Sig s)
     t.sampleRate = sr;
     t.audio = std::move (s);
     auto r = v2l::analyzeTake (t);
-    auto perf = v2l::mapPerformance (r.notes, r.frames, t, v2l::soloTenorDefault(), r.envelope);
+    auto perf = v2l::mapPerformance (r.notes, r.frames, t, everyArticulation(), r.envelope);
     return { r.notes, perf.gestures, perf };
 }
 
@@ -111,7 +112,7 @@ struct SyllableTest : juce::UnitTest
 
         beginTest ("growlHasKeyswitch");
         {
-            const auto p = v2l::soloTenorDefault();
+            const auto p = everyArticulation();
             expectEquals (p.keyswitch[(size_t) v2l::Articulation::Growl], 21);
             expectEquals (juce::String (v2l::articulationTag (v2l::Articulation::Growl)), juce::String ("growl"));
             expect (v2l::profileToJson (p).contains ("\"Growl\""));

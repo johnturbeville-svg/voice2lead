@@ -4,10 +4,19 @@ namespace v2l
 {
 InstrumentProfile soloTenorDefault()
 {
+    // John's Session Horns Pro Solo Tenor Sax keyswitch panel (2026-12-08). Kontakt C-1 = MIDI 12.
+    // Slots 14 (FoPiCre 2Beat) and 16 (Grace Vibrato) are used in Kontakt but never chosen automatically.
+    using A = Articulation;
     InstrumentProfile p;
-    // Provisional: Kontakt "C-1" octave (MIDI 12 up), one key per articulation, until checked against the patch.
-    for (int i = 0; i < (int) Articulation::Count; ++i)
-        p.keyswitch[(size_t) i] = 12 + i;
+    p.confirmed = true;
+    p.keyswitch.fill (-1);
+    p.keyswitch[(size_t) A::NonVibrato] = 12;    // C-1
+    p.keyswitch[(size_t) A::Vibrato] = 13;       // C#-1
+    p.keyswitch[(size_t) A::Grace] = 15;         // D#-1
+    p.keyswitch[(size_t) A::Growl] = 17;         // F-1
+    p.keyswitch[(size_t) A::Staccato] = 18;      // F#-1
+    p.keyswitch[(size_t) A::Rip] = 19;           // G-1
+    p.keyswitch[(size_t) A::MarcatoMedium] = 20; // G#-1 (slot 9, set to Marcato Medium in Kontakt)
     return p;
 }
 

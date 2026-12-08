@@ -11,11 +11,19 @@ struct ProfileTest : juce::UnitTest
 
     void runTest() override
     {
-        beginTest ("defaultsAreProvisional");
+        beginTest ("defaultsMatchJohnsKontakt");
         {
             auto p = v2l::soloTenorDefault();
-            expect (! p.confirmed);
-            for (int i = 0; i < (int) Articulation::Count; ++i) expectEquals (ks (p, (Articulation) i), 12 + i);
+            expect (p.confirmed);
+            expectEquals (ks (p, Articulation::NonVibrato), 12);    // C-1
+            expectEquals (ks (p, Articulation::Vibrato), 13);       // C#-1
+            expectEquals (ks (p, Articulation::Grace), 15);         // D#-1
+            expectEquals (ks (p, Articulation::Growl), 17);         // F-1
+            expectEquals (ks (p, Articulation::Staccato), 18);      // F#-1
+            expectEquals (ks (p, Articulation::Rip), 19);           // G-1
+            expectEquals (ks (p, Articulation::MarcatoMedium), 20); // G#-1
+            for (auto a : { Articulation::MarcatoLong, Articulation::Staccatissimo, Articulation::Fall })
+                expectEquals (ks (p, a), -1);
             expectEquals (p.lowNote, 44);
             expectEquals (p.highNote, 76);
         }
@@ -33,7 +41,7 @@ struct ProfileTest : juce::UnitTest
             expect (! q.latching);
             expectEquals (ks (q, Articulation::Vibrato), 25);
             expectEquals (ks (q, Articulation::Fall), -1);
-            expectEquals (ks (q, Articulation::Staccato), 16);
+            expectEquals (ks (q, Articulation::Staccato), 18);
         }
 
         beginTest ("partialJsonKeepsDefaults");
@@ -50,7 +58,7 @@ struct ProfileTest : juce::UnitTest
         {
             auto q = v2l::soloTenorDefault();
             expect (! v2l::profileFromJson ("{not json", q));
-            expect (! q.confirmed);
+            expect (q.confirmed, "unchanged");
             expectEquals (ks (q, Articulation::Vibrato), 13);
         }
 
@@ -60,8 +68,8 @@ struct ProfileTest : juce::UnitTest
             juce::StringArray warnings;
             expect (v2l::profileFromJson (R"({"bendRangeSemitones": "two", "keyswitches": {"Vibrato": "C#-1", "Staccato": null, "Rip": true, "Grace": 19.0}})", q, &warnings));
             expectEquals (ks (q, Articulation::Vibrato), 13);
-            expectEquals (ks (q, Articulation::Staccato), 16);
-            expectEquals (ks (q, Articulation::Rip), 18);
+            expectEquals (ks (q, Articulation::Staccato), 18);
+            expectEquals (ks (q, Articulation::Rip), 19);
             expectEquals (ks (q, Articulation::Grace), 19);
             expectEquals (q.bendRangeSemitones, 2);
             for (auto* key : { "Vibrato", "Staccato", "Rip", "bendRangeSemitones" })

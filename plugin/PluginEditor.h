@@ -29,8 +29,8 @@ private:
     LogoBar logoBar;
     using Attach = juce::AudioProcessorValueTreeState;
 
-    juce::ToggleButton armButton { "Arm" };
-    juce::TextButton recordButton { "Record" };
+    juce::ToggleButton armButton { "Wait for Play" };
+    juce::TextButton recordButton { juce::String::fromUTF8 ("\xe2\x97\x8f Record") };
     juce::TextButton loadButton { "Load..." };
     juce::TextButton saveButton { "Save .mid..." };
     juce::TextButton profileButton { "Profile..." };

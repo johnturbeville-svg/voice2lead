@@ -1,3 +1,4 @@
+#include "TestProfile.h"
 #include <juce_core/juce_core.h>
 #include "mapping/Mapper.h"
 
@@ -9,12 +10,23 @@ struct MappingTest : juce::UnitTest
 
     void runTest() override
     {
-        const auto p = v2l::soloTenorDefault();
+        const auto p = everyArticulation();
         const v2l::Note n { 0, 0, 48000, 60, 0.9f, 100, false };
         auto choose = [&] (v2l::Gesture g, double len, double gapAfter = 1.0, const v2l::InstrumentProfile* prof = nullptr)
         { return v2l::chooseArticulation (n, g, len, gapAfter, prof ? *prof : p); };
         auto is = [&] (Articulation got, Articulation want, const char* what)
         { expect (got == want, juce::String (what) + ": got " + v2l::articulationName (got)); };
+
+        beginTest ("johnsPatch"); // the nine Kontakt slots: no Staccatissimo, Marcato Long or Fall
+        {
+            const auto john = v2l::soloTenorDefault();
+            v2l::Gesture accent, fall;
+            accent.accent = true;
+            fall.fallCents = -500.0f;
+            is (choose ({}, 0.07, 1.0, &john), Articulation::Staccato, "0.07 s");
+            is (choose (accent, 0.8, 1.0, &john), Articulation::MarcatoMedium, "0.8 s accent");
+            is (choose (fall, 1.0, 1.0, &john), Articulation::NonVibrato, "big fall");
+        }
 
         beginTest ("shortNotes");
         is (choose ({}, 0.07), Articulation::Staccatissimo, "0.07 s");

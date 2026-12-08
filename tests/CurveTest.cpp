@@ -1,3 +1,4 @@
+#include "TestProfile.h"
 #include <juce_core/juce_core.h>
 #include "Synth.h"
 #include "Analyzer.h"
@@ -14,7 +15,7 @@ v2l::Performance perform (synth::Sig s)
     t.sampleRate = sr;
     t.audio = std::move (s);
     auto r = v2l::analyzeTake (t);
-    return v2l::mapPerformance (r.notes, r.frames, t, v2l::soloTenorDefault());
+    return v2l::mapPerformance (r.notes, r.frames, t, everyArticulation());
 }
 
 double cents (double c) { return std::pow (2.0, c / 1200.0); }
@@ -103,7 +104,7 @@ struct CurveTest : juce::UnitTest
 
         beginTest ("fallBendRules");
         {
-            const auto prof = v2l::soloTenorDefault();
+            const auto prof = everyArticulation();
             std::vector<v2l::PitchFrame> frames;
             for (int i = 0; i < 100; ++i) // 1 s at A4, dropping 150 cents over the last 150 ms
             {

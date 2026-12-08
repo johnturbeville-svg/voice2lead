@@ -1,3 +1,4 @@
+#include "TestProfile.h"
 #include <juce_core/juce_core.h>
 #include "midi/Feel.h"
 #include "midi/MidiExport.h"
@@ -48,7 +49,7 @@ struct FeelTest : juce::UnitTest
                 {
                     o.notesOnly = notesOnly;
                     const juce::String tag = juce::String (what) + (notesOnly ? " (notes only)" : "");
-                    auto f = v2l::buildMidi (p, take, v2l::soloTenorDefault(), o);
+                    auto f = v2l::buildMidi (p, take, everyArticulation(), o);
                     std::vector<std::pair<double, double>> spans; // (on, off) per sounding note, in order
                     std::map<int, double> open;
                     for (auto* e : *f.getTrack (1))
@@ -92,7 +93,7 @@ struct FeelTest : juce::UnitTest
             v2l::ExportOptions o;
             o.grid = FeelGrid::Eighth;
             o.strength = 1.0f;
-            auto f = v2l::buildMidi (p, take, v2l::soloTenorDefault(), o);
+            auto f = v2l::buildMidi (p, take, everyArticulation(), o);
             double lastOn = -1;
             std::map<int, double> onAt;
             for (auto* e : *f.getTrack (1))

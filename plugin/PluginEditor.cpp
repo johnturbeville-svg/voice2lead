@@ -17,7 +17,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     // Tab goes panel by panel, top to bottom inside each; a mouse click doesn't leave a focus ring behind.
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &armButton, &recordButton, &loadButton, &modeBox, &sensitivity, &offset, &keyBox, &snapBox,
+             &recordButton, &armButton, &loadButton, &modeBox, &sensitivity, &offset, &keyBox, &snapBox,
              &notesOnlyButton, &profileButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
              &previewButton, &undoButton, &redoButton, &restoreButton, &saveButton, &leadSheetButton })
     {
@@ -27,20 +27,21 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     addAndMakeVisible (logoBar);
     armButton.setColour (juce::ToggleButton::tickColourId, vrfx::ledRec);
     recordButton.setColour (juce::TextButton::buttonOnColourId, vrfx::ledRec);
+    recordButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff9a0f0f)); // deep red on chrome: reads as "record"
 
-    if (proc.isStandalone())
+    // Record works in FL and in the standalone app: sing now, with the song playing or stopped.
+    addAndMakeVisible (recordButton);
+    recordButton.setTooltip ("Record your voice now, with the song playing or stopped. Press Stop when you're done.");
+    recordButton.onClick = [this]
     {
-        addAndMakeVisible (recordButton);
-        recordButton.onClick = [this]
-        {
-            if (proc.isRecording()) proc.stopManualRecord();
-            else proc.startManualRecord();
-        };
-    }
-    else
+        if (proc.isRecording()) proc.stopManualRecord();
+        else proc.startManualRecord();
+    };
+    if (! proc.isStandalone()) // the old Arm: one pass of the song, from Play to Stop
     {
         addAndMakeVisible (armButton);
         armAttach = std::make_unique<Attach::ButtonAttachment> (proc.params, "armed", armButton);
+        armButton.setTooltip ("Start recording when you press Play in FL, and stop when FL stops");
     }
 
     addAndMakeVisible (modeBox);
@@ -156,8 +157,8 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     refreshFromResult();
 
     setResizable (true, true);
-    setResizeLimits (1100, 380, 2000, 1000);
-    setSize (1120, 440);
+    setResizeLimits (1160, 380, 2000, 1000);
+    setSize (1180, 440);
     startTimerHz (30);
 }
 
@@ -182,11 +183,8 @@ void Voice2LeadEditor::refreshFromResult()
 void Voice2LeadEditor::timerCallback()
 {
     status.setText (proc.getStatus(), juce::dontSendNotification);
-    if (proc.isStandalone())
-    {
-        recordButton.setButtonText (proc.isRecording() ? "Stop" : "Record");
-        recordButton.setToggleState (proc.isRecording(), juce::dontSendNotification);
-    }
+    recordButton.setButtonText (proc.isRecording() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x97\x8f Record"));
+    recordButton.setToggleState (proc.isRecording(), juce::dontSendNotification);
     meterLevel = proc.getInputPeak();
     undoButton.setEnabled (proc.canUndo());
     redoButton.setEnabled (proc.canRedo());
@@ -292,9 +290,12 @@ void Voice2LeadEditor::resized()
         return g.reduced (8, 8);
     };
 
-    auto input = group (344);
+    auto input = group (472);
+    auto recordCol = input.removeFromLeft (130);
+    if (! proc.isStandalone()) armButton.setBounds (recordCol.removeFromBottom (40).reduced (0, 3));
+    recordButton.setBounds (recordCol.reduced (0, 2)); // the big one: what you press first
+    input.removeFromLeft (8);
     auto first = input.removeFromLeft (110);
-    (proc.isStandalone() ? static_cast<juce::Component&> (recordButton) : armButton).setBounds (first.removeFromTop (38).reduced (0, 2));
     loadButton.setBounds (first.removeFromTop (38).reduced (0, 2));
     modeBox.setBounds (first.removeFromTop (36).reduced (0, 3));
     input.removeFromLeft (12);

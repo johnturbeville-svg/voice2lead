@@ -9,14 +9,14 @@ namespace
 struct FakePlayHead : juce::AudioPlayHead
 {
     bool playing = false;
-    double ppq = 0;
+    double ppq = 0, bpm = 120.0;
     juce::Optional<PositionInfo> getPosition() const override
     {
         PositionInfo info;
         info.setIsPlaying (playing);
         info.setPpqPosition (ppq);
         info.setPpqPositionOfLastBarStart (std::floor (ppq / 4.0) * 4.0);
-        info.setBpm (120.0);
+        info.setBpm (bpm);
         info.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
         return info;
     }
@@ -58,7 +58,7 @@ struct Rig
             buf.setSample (1, i, s);
         }
         proc.processBlock (buf, midi);
-        if (head.playing) head.ppq += 512.0 / 48000.0 * 2.0; // 120 BPM
+        if (head.playing) head.ppq += 512.0 / 48000.0 * head.bpm / 60.0;
         return buf.getMagnitude (0, 512);
     }
 
@@ -101,6 +101,54 @@ struct ProcessorTest : juce::UnitTest
             expect (! rig.proc.getTake().audio.empty());
             expectEquals ((int) rig.proc.getResult().notes.size(), 1);
             if (! rig.proc.getResult().notes.empty()) expectEquals (rig.proc.getResult().notes[0].midiPitch, 57);
+        }
+
+        beginTest ("recordButtonWorksWithTheSongStopped");
+        {
+            Rig rig;
+            rig.head.bpm = 90.0;
+            rig.head.ppq = 37.0; // FL's song position marker: ignored when the song isn't playing
+            rig.proc.startManualRecord();
+            for (int i = 0; i < 100; ++i) rig.block();
+            expect (rig.proc.isRecording());
+            rig.proc.stopManualRecord();
+            rig.block();
+            rig.settle();
+            expectEquals ((int) rig.proc.getResult().notes.size(), 1);
+            const auto& pos = rig.proc.getTake().pos;
+            expect (pos.valid, "keeps the project tempo");
+            expectEquals (pos.bpm, 90.0);
+            expectEquals (pos.ppqAtStart, 0.0);
+        }
+
+        beginTest ("recordButtonKeepsGoingWhenTheSongStops");
+        {
+            Rig rig;
+            rig.head.playing = true;
+            rig.head.ppq = 8.5;
+            rig.proc.startManualRecord();
+            for (int i = 0; i < 40; ++i) rig.block();
+            rig.head.playing = false; // FL stopped, or looped back: only Stop ends the take
+            for (int i = 0; i < 40; ++i) rig.block();
+            expect (rig.proc.isRecording());
+            rig.proc.stopManualRecord();
+            rig.block();
+            rig.settle();
+            expect (! rig.proc.isRecording());
+            expectEquals (rig.proc.getTake().pos.ppqAtStart, 8.5, "lines up with the bar it was sung over");
+            expect (rig.proc.getTake().audio.size() > 35000, "both halves kept: " + juce::String ((int) rig.proc.getTake().audio.size()));
+        }
+
+        beginTest ("stopEndsAWaitForPlayTake");
+        {
+            Rig rig;
+            rig.setArmed (true);
+            rig.head.playing = true;
+            for (int i = 0; i < 40; ++i) rig.block();
+            expect (rig.proc.isRecording());
+            rig.proc.stopManualRecord();
+            rig.block();
+            expect (! rig.proc.isRecording());
         }
 
         beginTest ("disarmsAfterATakeSoPlaybackDoesNotOverwriteIt");

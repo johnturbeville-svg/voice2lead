@@ -55,7 +55,7 @@ struct LookTest : juce::UnitTest
             Voice2LeadProcessor proc;
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
             expect (ed->findChildWithID ("logoBar") != nullptr, "the logo bar is in the editor");
-            for (auto [w, h] : { std::pair { 1100, 380 }, std::pair { 1120, 440 }, std::pair { 2000, 1000 } })
+            for (auto [w, h] : { std::pair { 1160, 380 }, std::pair { 1180, 440 }, std::pair { 2000, 1000 } })
             {
                 ed->setSize (w, h);
                 keep (ed->createComponentSnapshot (ed->getLocalBounds()), "editor-" + juce::String (w) + "x" + juce::String (h));
@@ -89,7 +89,7 @@ struct LookTest : juce::UnitTest
             expect (proc.loadAudioFile (file));
             for (int i = 0; i < 500 && proc.getPerformance().notes.empty(); ++i) { proc.handleUpdateNowIfNeeded(); juce::Thread::sleep (10); }
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-            ed->setSize (1120, 440);
+            ed->setSize (1180, 440);
             keep (ed->createComponentSnapshot (ed->getLocalBounds()), "editor-with-notes");
             expect (proc.getPerformance().notes.size() >= 4, juce::String ((int) proc.getPerformance().notes.size()) + " notes");
             file.deleteFile();
@@ -121,7 +121,7 @@ struct LookTest : juce::UnitTest
         {
             Voice2LeadProcessor proc;
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-            ed->setSize (1120, 440);
+            ed->setSize (1180, 440);
             const auto order = ed->createKeyboardFocusTraverser()->getAllComponents (ed.get());
             auto at = [&order] (const juce::String& title)
             {
@@ -129,9 +129,9 @@ struct LookTest : juce::UnitTest
                     if (auto* b = dynamic_cast<juce::Button*> (order[i]); b != nullptr && b->getButtonText() == title) return (int) i;
                 return -1;
             };
-            // Panel by panel, top to bottom inside each: Arm, Load, ... Notes only, Profile, Keep takes.
-            const int arm = at ("Arm"), load = at ("Load..."), notesOnly = at ("Notes only"), profile = at ("Profile..."), keep = at ("Keep takes");
-            expect (arm >= 0 && arm < load && load < notesOnly && notesOnly < profile && profile < keep,
+            // Panel by panel, top to bottom inside each: Record, Wait for Play, Load, ... Notes only, Profile, Keep takes.
+            const int record = at (juce::String::fromUTF8 ("\xe2\x97\x8f Record")), arm = at ("Wait for Play"), load = at ("Load..."), notesOnly = at ("Notes only"), profile = at ("Profile..."), keep = at ("Keep takes");
+            expect (record >= 0 && record < arm && arm < load && load < notesOnly && notesOnly < profile && profile < keep,
                     juce::String (arm) + " " + juce::String (load) + " " + juce::String (notesOnly) + " " + juce::String (profile) + " " + juce::String (keep));
         }
 
