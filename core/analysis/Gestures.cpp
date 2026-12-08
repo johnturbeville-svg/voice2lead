@@ -1,4 +1,5 @@
 #include "Gestures.h"
+#include "Onsets.h"
 #include <algorithm>
 #include <cmath>
 
@@ -91,6 +92,58 @@ void detectScoopAndFall (const Slice& s, Gesture& g)
     }
 }
 
+/** How the note was started, from the frames just before and after its first voiced frame. */
+Onset detectOnset (const std::vector<PitchFrame>& frames, double start, float gate)
+{
+    // A consonant: a loud unvoiced frame in the 50 ms before the voice starts. Bright (high zcr) = "t/k".
+    bool burst = false, bright = false;
+    for (auto& f : frames)
+        if (f.timeSec >= start - 0.05 && f.timeSec < start - 0.005 && f.rmsDb >= gate && f.f0Hz <= 0)
+        {
+            burst = true;
+            bright = bright || f.zcr >= 0.25f;
+        }
+    if (burst) return bright ? Onset::Hard : Onset::Soft;
+
+    // No consonant: a vowel start swells in (>= 40 ms to get within 3 dB of its early peak); "d/b" is quick.
+    float peak = -200.0f;
+    for (auto& f : frames)
+        if (f.timeSec >= start && f.timeSec < start + 0.15) peak = std::max (peak, f.rmsDb);
+    for (auto& f : frames)
+        if (f.timeSec >= start && f.rmsDb >= peak - 3.0f) return f.timeSec - start >= 0.04 ? Onset::Vowel : Onset::Soft;
+    return Onset::Soft;
+}
+
+/** Growl: a 15-60 Hz amplitude flutter inside the note (a gritty "rrr"), from the 2 ms envelope. */
+bool detectGrowl (const std::vector<float>& envelope, double start, double end)
+{
+    const auto a = (size_t) std::max (0.0, (start + 0.05) / 0.002), b = (size_t) std::max (0.0, (end - 0.05) / 0.002);
+    if (b > envelope.size() || b <= a + 50) return false; // needs >= 100 ms of note body
+    std::vector<double> d;
+    double mean = 0;
+    constexpr size_t half = 7; // 30 ms moving average removes swells, keeps the flutter
+    for (size_t i = a; i < b; ++i)
+    {
+        double sum = 0;
+        size_t n = 0;
+        for (size_t k = i >= half ? i - half : 0; k <= std::min (envelope.size() - 1, i + half); ++k) { sum += envelope[k]; ++n; }
+        d.push_back (envelope[i] - sum / (double) n);
+        mean += envelope[i];
+    }
+    mean /= (double) d.size();
+    if (mean <= 1e-6) return false;
+    double var = 0;
+    int crossings = 0;
+    for (size_t i = 0; i < d.size(); ++i)
+    {
+        var += d[i] * d[i];
+        if (i > 0 && (d[i] < 0) != (d[i - 1] < 0)) ++crossings;
+    }
+    const double depth = std::sqrt (var / (double) d.size()) / mean;
+    const double rate = crossings / 2.0 / ((double) d.size() * 0.002);
+    return depth >= 0.2 && rate >= 15.0 && rate <= 60.0;
+}
+
 float maxLevel (const std::vector<PitchFrame>& frames, double from, double to)
 {
     float m = -200.0f;
@@ -108,9 +161,11 @@ float minLevel (const std::vector<PitchFrame>& frames, double from, double to)
 }
 } // namespace
 
-std::vector<Gesture> analyzeGestures (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, double originalRate)
+std::vector<Gesture> analyzeGestures (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, double originalRate,
+                                      const std::vector<float>& envelope)
 {
     std::vector<Gesture> out (notes.size());
+    const float gate = takeGateDb (frames);
     for (size_t i = 0; i < notes.size(); ++i)
     {
         const auto& n = notes[i];
@@ -123,12 +178,15 @@ std::vector<Gesture> analyzeGestures (const std::vector<Note>& notes, const std:
         const auto levels = where (s, s.level, start, end);
         if (! levels.empty())
             g.accent = maxLevel (frames, start, start + 0.04) >= median (levels) + 6.0f;
+        g.onset = detectOnset (frames, start, gate);
+        g.accent = g.accent || g.onset == Onset::Hard; // a "t" is an accent
+        g.growl = detectGrowl (envelope, start, end);
 
         if (i > 0)
         {
             const double gap = start - (double) notes[i - 1].endSample / originalRate;
             const float rise = maxLevel (frames, start - 0.02, start + 0.02) - minLevel (frames, start - 0.06, start);
-            g.slurredIn = gap <= 0.03 && rise < 6.0f;
+            g.slurredIn = (gap <= 0.03 && rise < 6.0f) || (g.onset == Onset::Vowel && gap <= 0.15); // "oo" joins on
             if (g.slurredIn) g.scoopCents = 0; // the glide in is the slur from the previous note, played by legato
         }
     }

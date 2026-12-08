@@ -41,3 +41,4 @@ target_compile_definitions(v2l_plugin_tests PRIVATE V2L_FIXTURES="${CMAKE_CURREN
 target_sources(v2l_tests PRIVATE FeelTest.cpp)
 target_sources(v2l_tests PRIVATE PreviewTest.cpp)
 target_sources(v2l_tests PRIVATE MusicXmlTest.cpp)
+target_sources(v2l_tests PRIVATE SyllableTest.cpp)

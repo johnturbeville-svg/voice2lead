@@ -31,8 +31,13 @@ std::vector<PitchFrame> trackPitch (const std::vector<float>& x, const PitchPara
         fr.timeSec = (double) i * p.hop / p.rate;
         // Level over a short centred window (2 hops = 20 ms) so short gaps between notes show up.
         double shortEnergy = 0;
+        int crossings = 0;
         for (int j = p.window / 2 - p.hop; j < p.window / 2 + p.hop; ++j)
+        {
             shortEnergy += (double) buf[(size_t) j] * buf[(size_t) j];
+            if (j > p.window / 2 - p.hop && (buf[(size_t) j] < 0) != (buf[(size_t) j - 1] < 0)) ++crossings;
+        }
+        fr.zcr = (float) crossings / (float) (2 * p.hop);
         fr.rmsDb = (float) (20.0 * std::log10 (std::sqrt (shortEnergy / (2 * p.hop)) + 1e-9));
         const double rms = std::sqrt (energy / p.window);
         fr.f0Hz = 0;

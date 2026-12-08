@@ -22,6 +22,7 @@ Articulation availableOrFallback (Articulation a, const InstrumentProfile& p)
             case A::MarcatoLong:   a = has (A::MarcatoMedium, p) ? A::MarcatoMedium : A::NonVibrato; break;
             case A::MarcatoMedium: a = has (A::MarcatoLong, p) ? A::MarcatoLong : A::NonVibrato; break;
             case A::Rip:           a = A::Grace; break;
+            case A::Growl:         a = A::NonVibrato; break;
             case A::NonVibrato:    return A::NonVibrato; // nothing to fall back to: the KS is simply not sent
             default:               a = A::NonVibrato; break;
         }
@@ -40,6 +41,7 @@ Articulation chooseArticulation (const Note&, const Gesture& g, double lengthSec
         if (g.scoopCents < -200.0f) return A::Rip;
         if (g.scoopCents >= -150.0f && g.scoopCents <= -80.0f) return A::Grace;
         if (g.fallCents < -100.0f * (float) p.bendRangeSemitones) return A::Fall; // too big to bend: needs the Fall samples
+        if (g.growl) return A::Growl;
         if (g.vibrato) return A::Vibrato;
         if (g.accent && lengthSec >= 0.6) return A::MarcatoLong;
         if (g.accent && lengthSec >= 0.25) return A::MarcatoMedium;
@@ -110,11 +112,12 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
     return out;
 }
 
-Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p)
+Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p,
+                            const std::vector<float>& envelope)
 {
     Performance perf;
     perf.notes = notes;
-    perf.gestures = analyzeGestures (notes, frames, take.sampleRate);
+    perf.gestures = analyzeGestures (notes, frames, take.sampleRate, envelope);
     for (size_t i = 0; i < perf.notes.size(); ++i)
     {
         auto& n = perf.notes[i];

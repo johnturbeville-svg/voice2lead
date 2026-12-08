@@ -30,5 +30,6 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
                                    const std::vector<PitchFrame>& frames, double originalRate, const InstrumentProfile& p);
 
 /** Gestures → articulations → curves. */
-Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p);
+Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p,
+                            const std::vector<float>& envelope = {});
 } // namespace v2l
