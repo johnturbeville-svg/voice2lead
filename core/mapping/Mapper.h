@@ -3,12 +3,21 @@
 #include "V2LTypes.h"
 #include "analysis/Gestures.h"
 #include "mapping/Profile.h"
+#include "mapping/Snap.h"
+#include "midi/Feel.h"
 #include <vector>
 
 namespace v2l
 {
+/** A playing style: one click sets feel and snap (stylePreset), and it leans the articulation choices. New ones go last. */
+enum class Style { Original, ModernJazz, FiftiesJazz, Blues, Latin, Reggae, Count };
+const char* styleName (Style);
+struct StylePreset { FeelGrid grid; float strength, swing; SnapType snap; }; // strength and swing in percent
+StylePreset stylePreset (Style);
+
 /** Picks the Session Horns articulation for a note, then falls back to one the profile has. */
-Articulation chooseArticulation (const Note& n, const Gesture& g, double lengthSec, double gapAfterSec, const InstrumentProfile& p);
+Articulation chooseArticulation (const Note& n, const Gesture& g, double lengthSec, double gapAfterSec, const InstrumentProfile& p,
+                                 double bpm = 120.0, Style style = Style::Original);
 
 /** a if the profile has a keyswitch for it, else the nearest available fallback (ending at NonVibrato). */
 Articulation availableOrFallback (Articulation a, const InstrumentProfile& p);
@@ -36,5 +45,5 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
 
 /** Gestures → articulations → curves. */
 Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p,
-                            const std::vector<float>& envelope = {});
+                            const std::vector<float>& envelope = {}, Style style = Style::Original);
 } // namespace v2l

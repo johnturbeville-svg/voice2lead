@@ -59,6 +59,45 @@ struct MappingTest : juce::UnitTest
             is (choose (g, 0.5), Articulation::NonVibrato, "-60");
         }
 
+        beginTest ("graceVibratoGrowlVibratoAndSwell");
+        {
+            v2l::Gesture g;
+            g.scoopCents = -100;
+            g.vibrato = true;
+            is (choose (g, 0.8), Articulation::GraceVibrato, "grace scoop + vibrato");
+            v2l::Gesture gr;
+            gr.growl = gr.vibrato = true;
+            is (choose (gr, 0.8), Articulation::GrowlVibrato, "growl + vibrato");
+            v2l::Gesture sw;
+            sw.swell = true;
+            is (choose (sw, 1.0), Articulation::FoPiCre2Beat, "1 s swell at 120 = 2 beats");
+            is (v2l::chooseArticulation (n, sw, 2.0, 1.0, p, 120.0), Articulation::FoPiCre4Beat, "2 s swell at 120 = 4 beats");
+            const auto john = v2l::soloTenorDefault(); // slot 3 has FoPiCre 2Beat only; no Growl Vibrato
+            is (v2l::chooseArticulation (n, sw, 2.0, 1.0, john, 120.0), Articulation::FoPiCre2Beat, "4-beat swell on John's patch");
+            is (choose (gr, 0.8, 1.0, &john), Articulation::Growl, "growl vibrato falls back to growl");
+        }
+
+        beginTest ("stylesLeanTheChoices");
+        {
+            using S = v2l::Style;
+            auto in = [&] (S s, v2l::Gesture g, double len, double gap = 1.0) { return v2l::chooseArticulation (n, g, len, gap, p, 120.0, s); };
+            v2l::Gesture plain, vib, accent;
+            vib.vibrato = true;
+            accent.accent = true;
+            is (in (S::Original, plain, 0.8), Articulation::NonVibrato, "original: no vibrato sung, none played");
+            is (in (S::FiftiesJazz, plain, 0.8), Articulation::Vibrato, "50s jazz: held note gets vibrato");
+            is (in (S::ModernJazz, vib, 0.4), Articulation::NonVibrato, "modern jazz: short note plays straight");
+            is (in (S::ModernJazz, vib, 0.9), Articulation::Vibrato, "modern jazz: long note keeps its vibrato");
+            is (in (S::Blues, accent, 0.5), Articulation::Growl, "blues: a dug-in accent growls");
+            is (in (S::Latin, plain, 0.2), Articulation::Staccato, "latin: 0.2 s detached is staccato");
+            is (in (S::Original, plain, 0.2), Articulation::NonVibrato, "original: 0.2 s stays plain");
+            v2l::Gesture growl;
+            growl.growl = true;
+            is (in (S::Reggae, growl, 0.8), Articulation::NonVibrato, "reggae: no growl");
+            expect (v2l::stylePreset (S::Blues).snap == v2l::SnapType::Blues);
+            expect (v2l::stylePreset (S::FiftiesJazz).swing > v2l::stylePreset (S::ModernJazz).swing, "50s jazz swings harder");
+        }
+
         beginTest ("fallNote");
         {
             v2l::Gesture g;

@@ -1,22 +1,62 @@
 #include "Profile.h"
+#include <iterator>
 
 namespace v2l
 {
 InstrumentProfile soloTenorDefault()
 {
     // John's Session Horns Pro Solo Tenor Sax keyswitch panel (2026-12-08). Kontakt C-1 = MIDI 12.
-    // Slots 14 (FoPiCre 2Beat) and 16 (Grace Vibrato) are used in Kontakt but never chosen automatically.
     using A = Articulation;
     InstrumentProfile p;
     p.confirmed = true;
     p.keyswitch.fill (-1);
     p.keyswitch[(size_t) A::NonVibrato] = 12;    // C-1
     p.keyswitch[(size_t) A::Vibrato] = 13;       // C#-1
+    p.keyswitch[(size_t) A::FoPiCre2Beat] = 14;  // D-1
     p.keyswitch[(size_t) A::Grace] = 15;         // D#-1
+    p.keyswitch[(size_t) A::GraceVibrato] = 16;  // E-1
     p.keyswitch[(size_t) A::Growl] = 17;         // F-1
     p.keyswitch[(size_t) A::Staccato] = 18;      // F#-1
     p.keyswitch[(size_t) A::Rip] = 19;           // G-1
     p.keyswitch[(size_t) A::MarcatoMedium] = 20; // G#-1 (slot 9, set to Marcato Medium in Kontakt)
+    return p;
+}
+
+Articulation slotArticulation (const InstrumentProfile& p, int slot)
+{
+    for (int i = 0; i < (int) Articulation::Count; ++i)
+        if (p.keyswitch[(size_t) i] == firstSlotNote + slot) return (Articulation) i;
+    return Articulation::Count;
+}
+
+void setSlotArticulation (InstrumentProfile& p, int slot, Articulation a)
+{
+    for (auto& k : p.keyswitch)
+        if (k == firstSlotNote + slot) k = -1;
+    if (a < Articulation::Count) p.keyswitch[(size_t) a] = firstSlotNote + slot;
+    p.confirmed = true; // set by hand to match Kontakt
+}
+
+const char* instrumentName (Instrument i)
+{
+    static const char* names[] = { "Tenor Sax", "Trumpet", "Mute Trumpet", "Flugelhorn", "Tenor Trombone", "Bass Trombone", "Tuba" };
+    static_assert (std::size (names) == (size_t) Instrument::Count);
+    return i < Instrument::Count ? names[(int) i] : "";
+}
+
+InstrumentProfile defaultProfile (Instrument i)
+{
+    auto p = soloTenorDefault();
+    if (i == Instrument::TenorSax) return p;
+    // Concert-pitch MIDI ranges of each horn's usual solo register.
+    // shortcut: textbook ranges, not read off Kontakt; replace with each patch's blue keys once John sends them.
+    struct Range { int low, high; };
+    static const Range ranges[] = { { 44, 76 }, { 52, 84 }, { 52, 82 }, { 52, 82 }, { 40, 74 }, { 34, 67 }, { 26, 60 } };
+    p.name = instrumentName (i);
+    p.lowNote = ranges[(int) i].low;
+    p.highNote = ranges[(int) i].high;
+    p.confirmed = false;
+    for (auto a : { Articulation::TrillSemi, Articulation::TrillWhole }) p.keyswitch[(size_t) a] = -1; // sax-only
     return p;
 }
 

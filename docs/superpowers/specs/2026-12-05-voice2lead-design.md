@@ -23,8 +23,8 @@ The plugin is for John's own music. It is not a commercial product.
 **Non-goals (v1)** (blueprint items deliberately left out)
 - Making sound inside the plugin, hosting Kontakt or any other plugin, internal WAV rendering.
 - Sending live MIDI from the plugin to another FL channel (inter-plugin routing).
-- Style presets beyond **Original** (Modern Jazz, 50s Jazz, Blues, Latin, reggae and the rest come later).
-- Instruments beyond tenor sax. The profile format must allow more; none ship in v1.
+- ~~Style presets beyond Original~~: added 2026-12-08 at John's request: Original, Modern Jazz, 50s Jazz, Blues, Latin, Reggae. Each sets feel grid, strength, swing and snap in one click and leans the articulation choices (`stylePreset` / `leanFor` in `core/mapping/Mapper.cpp`). More styles (Delta Blues, Afro-Cuban, Salsa, Reggaeton) come later.
+- ~~Instruments beyond tenor sax~~: added 2026-12-08: the Session Horns Pro solo horns (Trumpet, Mute Trumpet, Flugelhorn, Tenor Trombone, Bass Trombone, Tuba), each with its own profile file, set from the in-plugin Keyswitches panel. Their ranges are textbook values until John confirms them from Kontakt. Non-Session-Horns instruments (flute, guitars) come later.
 - SWAM support, Basic Pitch / ML transcription, Dubler, macOS, installers, signing, licensing work.
 - Harmony, chords, real-time conversion.
 

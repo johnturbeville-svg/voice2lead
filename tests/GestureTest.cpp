@@ -41,6 +41,22 @@ struct GestureTest : juce::UnitTest
             }
         }
 
+        beginTest ("swellDetected"); // fp<: loud attack, drops ~16 dB, builds back up
+        {
+            auto tone = synth::sine (a4, 1.6, sr, 1.0f);
+            for (size_t i = 0; i < tone.size(); ++i)
+            {
+                const double t = (double) i / sr;
+                const double amp = t < 0.1 ? 0.5 : t < 0.3 ? 0.5 + (0.08 - 0.5) * (t - 0.1) / 0.2 : 0.08 + (0.5 - 0.08) * (t - 0.3) / 1.3;
+                tone[i] *= (float) amp;
+            }
+            auto r = run (synth::concat ({ synth::silence (0.5, sr), tone, synth::silence (0.5, sr) }));
+            expectEquals ((int) r.g.size(), 1);
+            if (r.g.size() == 1) expect (r.g[0].swell);
+            auto flat = run (synth::sine (a4, 1.6, sr, 0.5f));
+            if (flat.g.size() == 1) expect (! flat.g[0].swell, "steady tone is not a swell");
+        }
+
         beginTest ("plainToneNoVibrato");
         {
             auto r = run (synth::sine (a4, 1.0, sr));

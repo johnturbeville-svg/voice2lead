@@ -72,7 +72,16 @@ public:
     const v2l::AnalysisResult& getResult() const { return result; }
     const v2l::Performance& getPerformance() const { return performance; }
     const v2l::InstrumentProfile& getProfile() const { return profile; }
-    static juce::File getProfileFile();
+    static juce::File getProfileFile (v2l::Instrument = v2l::Instrument::TenorSax);
+    juce::File currentProfileFile() const { return getProfileFile (loadedInstrument); }
+    v2l::Instrument getInstrument() const { return loadedInstrument; }
+    int countOutOfRange() const; // notes the current instrument can't play (message thread)
+    /** Kontakt's keyswitch panel, slot 0..8 = C-1..G#-1. Setting one saves the profile file and re-maps every take. */
+    v2l::Articulation getSlot (int slot) const { return v2l::slotArticulation (profile, slot); }
+    void setSlot (int slot, v2l::Articulation a);
+    /** One click: the style's articulation leaning, plus its feel grid, strength, swing and snap (message thread). */
+    void applyStyle (v2l::Style);
+    v2l::Style getStyle() const { return (v2l::Style) juce::jlimit (0, (int) v2l::Style::Count - 1, (int) params.getRawParameterValue ("style")->load()); }
     static juce::File getDrumMapFile() { return getProfileFile().getSiblingFile ("DrumMap.json"); }
     const v2l::DrumMap& getDrumMap() const { return drumMap; }
     bool isDrumsMode() const { return params.getRawParameterValue ("mode")->load() > 0.5f; }
@@ -94,8 +103,9 @@ public:
 private:
     struct Settings // what a take's notes were made with
     {
-        float sensitivity = -1; int root = 0, snap = 0; bool drums = false;
-        bool operator== (const Settings& o) const { return juce::exactlyEqual (sensitivity, o.sensitivity) && root == o.root && snap == o.snap && drums == o.drums; }
+        float sensitivity = -1; int root = 0, snap = 0; bool drums = false; int profileVersion = 0, style = 0;
+        bool operator== (const Settings& o) const { return juce::exactlyEqual (sensitivity, o.sensitivity) && root == o.root && snap == o.snap && drums == o.drums
+                                                           && profileVersion == o.profileVersion && style == o.style; }
     };
     Settings currentSettings() const;
     struct Finished { v2l::AnalysisResult result; v2l::Performance performance; Settings settings; bool newTake = true; };
@@ -149,6 +159,9 @@ private:
     bool analyzing = false;
     juce::String lastStatus, notice; // notice: one-off warning about the current take (e.g. cut at 60 s)
     juce::String profileNotice;
+    int profileVersion = 0; // bumped when the keyswitches change, so kept takes are re-mapped too
+    v2l::Instrument loadedInstrument = v2l::Instrument::TenorSax;
+    v2l::Instrument selectedInstrument() const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Voice2LeadProcessor)
 };

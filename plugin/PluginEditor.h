@@ -33,16 +33,16 @@ private:
     juce::TextButton recordButton { juce::String::fromUTF8 ("\xe2\x97\x8f Record") };
     juce::TextButton loadButton { "Load..." };
     juce::TextButton saveButton { "Save .mid..." };
-    juce::TextButton profileButton { "Profile..." };
+    juce::TextButton profileButton { "Keyswitches..." };
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
     juce::TextButton previewButton { "Preview" };
     juce::TextButton leadSheetButton { "Lead sheet..." };
     juce::ToggleButton notesOnlyButton { "Notes only" }, keepTakesButton { "Keep takes" };
-    juce::ComboBox keyBox, snapBox, feelBox, modeBox;
+    juce::ComboBox keyBox, snapBox, feelBox, modeBox, instrumentBox, styleBox;
     juce::Slider strengthSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     juce::Slider swingSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     juce::Label feelLabel { {}, "Feel" }, strengthLabel { {}, "Strength" }, swingLabel { {}, "Swing" };
-    juce::Label keyLabel { {}, "Key" }, snapLabel { {}, "Snap" };
+    juce::Label keyLabel { {}, "Key" }, snapLabel { {}, "Snap" }, styleLabel { {}, "Style" };
     juce::Slider sensitivity { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::Slider offset { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::Label sensitivityLabel { {}, "Sensitivity" }, offsetLabel { {}, "Offset ms" };
@@ -51,10 +51,11 @@ private:
     MidiDragHandle dragHandle;
 
     std::unique_ptr<Attach::ButtonAttachment> armAttach, notesOnlyAttach, keepTakesAttach;
-    std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach, feelAttach, modeAttach;
+    std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach, feelAttach, modeAttach, instrumentAttach;
     std::unique_ptr<Attach::SliderAttachment> strengthAttach, swingAttach;
     std::unique_ptr<Attach::SliderAttachment> sensitivityAttach, offsetAttach;
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::Component::SafePointer<juce::CallOutBox> keyswitchBox;
 
     juce::TooltipWindow tooltips { this, 600 };
     juce::Rectangle<int> meterArea;

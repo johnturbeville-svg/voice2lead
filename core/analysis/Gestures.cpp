@@ -181,6 +181,18 @@ std::vector<Gesture> analyzeGestures (const std::vector<Note>& notes, const std:
         g.onset = detectOnset (frames, start, gate);
         g.accent = g.accent || g.onset == Onset::Hard; // a "t" is an accent
         g.growl = detectGrowl (envelope, start, end);
+        if (end - start >= 0.6 && ! levels.empty())
+        {
+            // fp<: the attack, the softest point early on, and the loudest point near the end, each >= 8 dB apart from the dip.
+            const auto len = end - start;
+            const auto head = where (s, s.level, start, start + 0.1), dip = where (s, s.level, start + 0.1, start + 0.45 * len),
+                       tail = where (s, s.level, end - 0.25 * len, end);
+            if (! head.empty() && ! dip.empty() && ! tail.empty())
+            {
+                const float low = *std::min_element (dip.begin(), dip.end());
+                g.swell = *std::max_element (head.begin(), head.end()) - low >= 8.0f && *std::max_element (tail.begin(), tail.end()) - low >= 8.0f;
+            }
+        }
 
         if (i > 0)
         {

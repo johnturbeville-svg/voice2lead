@@ -126,7 +126,9 @@ void NoteStrip::paint (juce::Graphics& g)
         const bool sel = isSelected (i);
         const int offset = sel && dragging ? dragSemitones : 0;
         const auto r = noteRect (n, offset);
-        g.setColour (sel ? juce::Colours::white : juce::Colour (0xffd8dde2));
+        const int pitch = n.midiPitch + offset;
+        const bool outside = ! drumLabels && (pitch < lowNote || pitch > highNote);
+        g.setColour (outside ? juce::Colour (0xffff9a9a) : sel ? juce::Colours::white : juce::Colour (0xffd8dde2));
         g.fillRoundedRectangle (r, 3.0f);
         if (n.lowConfidence)
         {
@@ -142,6 +144,7 @@ void NoteStrip::paint (juce::Graphics& g)
         juce::String label = juce::MidiMessage::getMidiNoteName (shown, true, true, 4);
         if (drumLabels) label = shown == drumLabels->kick ? "Kick" : shown == drumLabels->snare ? "Snare" : shown == drumLabels->hihat ? "Hat" : label;
         if (const juce::String tag = v2l::articulationTag (n.articulation); tag.isNotEmpty()) label << " " << tag;
+        if (outside) label << (pitch < lowNote ? " too low" : " too high");
         g.setColour (juce::Colours::black);
         g.drawText (label, r.reduced (3.0f, 0.0f), juce::Justification::centredLeft, false);
     }
@@ -231,7 +234,7 @@ void NoteStrip::showMenu (int hit, int64_t sample)
 {
     juce::PopupMenu articulations;
     for (int a = 0; a < (int) v2l::Articulation::Count; ++a)
-        articulations.addItem (100 + a, v2l::articulationName ((v2l::Articulation) a), ! selection.empty());
+        articulations.addItem (100 + a, v2l::articulationLabel ((v2l::Articulation) a), ! selection.empty());
 
     juce::PopupMenu takes;
     for (int k = 0; k + 1 < numTakes; ++k) takes.addItem (200 + k, "Take " + juce::String (k + 1));
