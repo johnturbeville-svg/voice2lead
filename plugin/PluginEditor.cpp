@@ -3,17 +3,16 @@
 
 namespace
 {
-const juce::Colour background (0xff0b0d10), panel (0xff1b2026), chrome (0xffc9d1d9);
+const juce::Colour panel (0xff1b2026);
 
 juce::FontOptions labelFont (float size = 17.0f) { return juce::FontOptions (size, juce::Font::bold); }
 } // namespace
 
 Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
-    auto& lf = getLookAndFeel();
-    lf.setColour (juce::Slider::rotarySliderFillColourId, chrome);
-    lf.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
-    lf.setColour (juce::TextButton::buttonColourId, panel);
+    setLookAndFeel (&look);
+    addAndMakeVisible (logoBar);
+    armButton.setColour (juce::ToggleButton::tickColourId, vrfx::ledRec);
 
     if (proc.isStandalone())
     {
@@ -143,12 +142,13 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
 
     setResizable (true, true);
     setResizeLimits (1100, 330, 2000, 1000);
-    setSize (1120, 380);
+    setSize (1120, 420);
     startTimerHz (30);
 }
 
 Voice2LeadEditor::~Voice2LeadEditor()
 {
+    setLookAndFeel (nullptr);
     proc.onNotesChanged = nullptr;
 }
 
@@ -236,15 +236,7 @@ void Voice2LeadEditor::saveLeadSheet (bool tenorBb)
 
 void Voice2LeadEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (background);
-
-    // Top bar: product name and VR.FX wordmark (the full logo lockup comes in milestone 4).
-    auto top = getLocalBounds().removeFromTop (40).reduced (12, 6);
-    g.setColour (juce::Colours::white);
-    g.setFont (labelFont (24.0f));
-    g.drawText ("Voice2Lead", top, juce::Justification::centredLeft);
-    g.setColour (chrome);
-    g.drawText ("VR.FX", top, juce::Justification::centredRight);
+    vrfx::fillSatin (g, getLocalBounds());
 
     // Input meter.
     g.setColour (panel);
@@ -258,8 +250,9 @@ void Voice2LeadEditor::paint (juce::Graphics& g)
 
 void Voice2LeadEditor::resized()
 {
+    logoBar.setBounds (getLocalBounds().removeFromTop (60).reduced (8, 6).withTrimmedBottom (-2));
     auto r = getLocalBounds().reduced (12);
-    r.removeFromTop (34);
+    r.removeFromTop (54);
 
     auto controls = r.removeFromTop (112);
     auto first = controls.removeFromLeft (110);

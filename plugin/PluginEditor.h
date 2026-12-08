@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "NoteStrip.h"
 #include "MidiDragHandle.h"
+#include "VrfxLook.h"
 
 class Voice2LeadEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -24,6 +25,8 @@ private:
     void saveLeadSheet (bool tenorBb);
 
     Voice2LeadProcessor& proc;
+    VrfxLookAndFeel look; // before the controls: it outlives them
+    LogoBar logoBar;
     using Attach = juce::AudioProcessorValueTreeState;
 
     juce::ToggleButton armButton { "Arm" };
