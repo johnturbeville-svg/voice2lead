@@ -58,6 +58,7 @@ private:
 
     juce::TooltipWindow tooltips { this, 600 };
     juce::Rectangle<int> meterArea;
+    std::vector<juce::Rectangle<int>> panels;
     float meterLevel = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Voice2LeadEditor)

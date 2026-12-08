@@ -1,3 +1,4 @@
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginProcessor.h"
 #include "VrfxLook.h"
 
@@ -54,7 +55,7 @@ struct LookTest : juce::UnitTest
             Voice2LeadProcessor proc;
             std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
             expect (ed->findChildWithID ("logoBar") != nullptr, "the logo bar is in the editor");
-            for (auto [w, h] : { std::pair { 1100, 330 }, std::pair { 1120, 420 }, std::pair { 2000, 1000 } })
+            for (auto [w, h] : { std::pair { 1100, 380 }, std::pair { 1120, 440 }, std::pair { 2000, 1000 } })
             {
                 ed->setSize (w, h);
                 keep (ed->createComponentSnapshot (ed->getLocalBounds()), "editor-" + juce::String (w) + "x" + juce::String (h));
@@ -62,6 +63,60 @@ struct LookTest : juce::UnitTest
                     if (c->isVisible())
                         expect (ed->getLocalBounds().contains (c->getBounds()), c->getName() + " fits at " + juce::String (w));
             }
+        }
+
+        beginTest ("editorWithNotesPaints");
+        {
+            // A short sung-like line (5 notes, gaps between phrases) through the real import path.
+            juce::AudioBuffer<float> buf (1, 44100 * 4);
+            const double hz[] = { 220.0, 246.9, 277.2, 329.6, 293.7 };
+            double phase = 0;
+            for (int i = 0; i < buf.getNumSamples(); ++i)
+            {
+                const double t = i / 44100.0;
+                const int k = juce::jmin (4, (int) (t / 0.8));
+                const double local = t - k * 0.8;
+                const float env = local < 0.65 ? (float) juce::jmin (1.0, local / 0.03) : 0.0f;
+                phase += juce::MathConstants<double>::twoPi * hz[k] * (1.0 + 0.004 * std::sin (6.0 * juce::MathConstants<double>::twoPi * t)) / 44100.0;
+                buf.setSample (0, i, 0.4f * env * (float) std::sin (phase));
+            }
+            auto file = juce::File::createTempFile (".wav");
+            {
+                std::unique_ptr<juce::AudioFormatWriter> w (juce::WavAudioFormat().createWriterFor (new juce::FileOutputStream (file), 44100, 1, 16, {}, 0));
+                w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+            }
+            Voice2LeadProcessor proc;
+            expect (proc.loadAudioFile (file));
+            for (int i = 0; i < 500 && proc.getPerformance().notes.empty(); ++i) { proc.handleUpdateNowIfNeeded(); juce::Thread::sleep (10); }
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            ed->setSize (1120, 440);
+            keep (ed->createComponentSnapshot (ed->getLocalBounds()), "editor-with-notes");
+            expect (proc.getPerformance().notes.size() >= 4, juce::String ((int) proc.getPerformance().notes.size()) + " notes");
+            file.deleteFile();
+        }
+
+        beginTest ("everyControlTakesKeyboardFocus");
+        {
+            Voice2LeadProcessor proc;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            const auto reachable = ed->createKeyboardFocusTraverser()->getAllComponents (ed.get());
+            int controls = 0;
+            std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+            {
+                for (auto* child : c.getChildren())
+                {
+                    const bool control = dynamic_cast<juce::Button*> (child) || dynamic_cast<juce::ComboBox*> (child) || dynamic_cast<juce::Slider*> (child);
+                    if (control && child->isVisible() && child->isEnabled()) // disabled ones are skipped by Tab, as they should be
+                    {
+                        ++controls;
+                        expect (child->getWantsKeyboardFocus() && std::find (reachable.begin(), reachable.end(), child) != reachable.end(),
+                                child->getName() + " / " + child->getTitle() + " is reachable with Tab");
+                    }
+                    else walk (*child);
+                }
+            };
+            walk (*ed);
+            expect (controls > 15, juce::String (controls) + " controls");
         }
     }
 };

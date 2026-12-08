@@ -24,8 +24,11 @@ void fillGlass (juce::Graphics& g, juce::Rectangle<float> r, float corner)
 {
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b3139), 0, r.getY(), juce::Colour (0xff040506), 0, r.getBottom(), false));
     g.fillRoundedRectangle (r, corner);
-    g.setColour (juce::Colours::white.withAlpha (0.07f)); // the shine across the top half
-    g.fillRoundedRectangle (r.withHeight (r.getHeight() * 0.48f).reduced (1.5f, 1.0f), corner);
+    // The shine: bright at the top edge, gone by the middle (or 40 px down on big panels).
+    const auto shine = r.withHeight (juce::jmin (r.getHeight() * 0.5f, 40.0f)).reduced (1.5f, 1.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.12f), 0, shine.getY(),
+                                             juce::Colours::white.withAlpha (0.0f), 0, shine.getBottom(), false));
+    g.fillRoundedRectangle (shine, corner);
     g.setColour (juce::Colour (0xff68727c));
     g.drawRoundedRectangle (r.reduced (0.5f), corner, 1.0f);
 }
