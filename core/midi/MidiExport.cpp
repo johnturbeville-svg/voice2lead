@@ -64,6 +64,30 @@ juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, cons
     return assemble (t, track, o.ppq);
 }
 
+std::vector<TickNote> clipNotes (const Performance& perf, const Take& take, const InstrumentProfile& p, const ExportOptions& o)
+{
+    const Timing t (take, o.ppq);
+    const double overlap = t.ticksForMs (10.0);
+    std::vector<TickNote> out;
+    for (size_t i = 0; i < perf.notes.size(); ++i)
+    {
+        const auto& n = perf.notes[i];
+        const double on = t.feelOn (n.startSample, o); // keep your feel: the note-on moves, its length is kept
+        double off = std::max (on + 1, t.ticks (n.endSample) + (on - t.ticks (n.startSample)));
+        if (i + 1 < perf.notes.size())
+        {
+            const auto& next = perf.notes[i + 1];
+            const double nextOn = t.feelOn (next.startSample, o);
+            if (p.legatoOverlap && next.slurredIn && next.midiPitch != n.midiPitch) // same pitch: an overlap would cut the repeat short
+                off = std::max (off, nextOn + overlap); // slur: overlap into the next note
+            else if (next.midiPitch == n.midiPitch && off > nextOn)
+                off = std::max (on + 1, nextOn); // quantising can push a repeat into the next one: end it there
+        }
+        out.push_back ({ on, off, n.midiPitch, n.velocity, n.articulation });
+    }
+    return out;
+}
+
 juce::MidiFile buildMidi (const Performance& perf, const Take& take, const InstrumentProfile& p, const ExportOptions& o)
 {
     if (o.notesOnly) return buildMidi (perf.notes, take, o);
@@ -71,7 +95,7 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
     const Timing t (take, o.ppq);
     const int ch = o.channel;
     const double lead = std::max (1.0, t.ticksForMs (p.keyswitchLeadMs));
-    const double overlap = t.ticksForMs (10.0);
+    const auto timed = clipNotes (perf, take, p, o);
     const auto centre = juce::MidiMessage::pitchWheel (ch, 8192);
     const auto phraseGap = (int64_t) (0.3 * take.sampleRate);
 
@@ -85,8 +109,7 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
     for (size_t i = 0; i < perf.notes.size(); ++i)
     {
         const auto& n = perf.notes[i];
-        const double on = t.feelOn (n.startSample, o);    // keep your feel: the note-on moves, the KS follows
-        const double shift = on - t.ticks (n.startSample);
+        const double on = timed[i].on, off = timed[i].off; // the KS follows the (feel-moved) note-on
         const bool phraseStart = i == 0 || n.startSample - perf.notes[i - 1].endSample >= phraseGap;
         const int ks = p.keyswitch[(size_t) n.articulation];
 
@@ -102,16 +125,6 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
         track.addEvent (centre, on); // never start a note bent
         track.addEvent (juce::MidiMessage::noteOn (ch, n.midiPitch, vel (n.velocity)), on);
 
-        double off = std::max (on + 1, t.ticks (n.endSample) + shift); // length kept
-        if (i + 1 < perf.notes.size())
-        {
-            const auto& next = perf.notes[i + 1];
-            const double nextOn = t.feelOn (next.startSample, o);
-            if (p.legatoOverlap && next.slurredIn && next.midiPitch != n.midiPitch) // same pitch: an overlap would cut the repeat short
-                off = std::max (off, nextOn + overlap); // slur: overlap into the next note
-            else if (next.midiPitch == n.midiPitch && off > nextOn)
-                off = std::max (on + 1, nextOn); // quantising can push a repeat into the next one: end it there
-        }
         track.addEvent (juce::MidiMessage::noteOff (ch, n.midiPitch), off);
         lastTick = std::max (lastTick, off);
     }

@@ -8,6 +8,7 @@
 #include "midi/MidiExport.h"
 #include "edit/NoteHistory.h"
 #include "preview/PreviewSynth.h"
+#include "notation/MusicXml.h"
 #include "CaptureBuffer.h"
 #include <optional>
 
@@ -67,6 +68,8 @@ public:
     const v2l::InstrumentProfile& getProfile() const { return profile; }
     static juce::File getProfileFile();
     juce::MidiFile makeClip() const; // what Drag MIDI and Save .mid write
+    juce::String makeLeadSheet (bool tenorBb) const; // MusicXML, with the same feel as the clip
+    v2l::ExportOptions exportOptions() const;
 
     // Built-in preview voice (message thread).
     void startPreview();

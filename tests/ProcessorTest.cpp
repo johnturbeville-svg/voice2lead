@@ -544,6 +544,16 @@ struct StorageTest : juce::UnitTest
             expect (! rig.proc.isPreviewing());
         }
 
+        beginTest ("leadSheetFromTake");
+        {
+            Rig rig;
+            rig.recordTake (100); // A3 (220 Hz) concert
+            rig.settle();
+            const auto concert = rig.proc.makeLeadSheet (false), tenor = rig.proc.makeLeadSheet (true);
+            expect (concert.contains ("<score-partwise") && concert.contains ("<step>A</step><alter>") == false && concert.contains ("<step>A</step>"));
+            expect (tenor.contains ("Tenor Sax") && tenor.contains ("<step>B</step>"), "A3 concert is written B4 for tenor");
+        }
+
         beginTest ("importsMp3");
         {
             Rig rig;

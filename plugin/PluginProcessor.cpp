@@ -85,12 +85,29 @@ void Voice2LeadProcessor::parameterChanged (const juce::String&, float)
 
 juce::MidiFile Voice2LeadProcessor::makeClip() const
 {
+    return v2l::buildMidi (performance, take, profile, exportOptions());
+}
+
+juce::String Voice2LeadProcessor::makeLeadSheet (bool tenorBb) const
+{
+    using S = v2l::SnapType;
+    const auto snap = (S) (int) params.getRawParameterValue ("snapType")->load();
+    v2l::LeadSheetOptions o;
+    o.tenorBb = tenorBb;
+    o.keyRoot = (int) params.getRawParameterValue ("snapRoot")->load();
+    o.minorKey = snap == S::Minor || snap == S::MinorPentatonic || snap == S::Blues || snap == S::ChordMinor
+              || snap == S::ChordM7 || snap == S::ChordM6 || snap == S::ChordM9;
+    return v2l::toMusicXml (v2l::clipNotes (performance, take, profile, exportOptions()), take, o);
+}
+
+v2l::ExportOptions Voice2LeadProcessor::exportOptions() const
+{
     v2l::ExportOptions o;
     o.notesOnly = params.getRawParameterValue ("notesOnly")->load() > 0.5f;
     o.grid = (v2l::FeelGrid) (int) params.getRawParameterValue ("feelGrid")->load();
     o.strength = params.getRawParameterValue ("feelStrength")->load() / 100.0f;
     o.swing = params.getRawParameterValue ("swing")->load() / 100.0f;
-    return v2l::buildMidi (performance, take, profile, o);
+    return o;
 }
 
 Voice2LeadProcessor::~Voice2LeadProcessor()

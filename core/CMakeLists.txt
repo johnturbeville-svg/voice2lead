@@ -19,3 +19,4 @@ target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/edit/NoteEdits.cpp
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/StoredTake.cpp)
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/midi/Feel.cpp)
 target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/preview/PreviewSynth.cpp)
+target_sources(v2l_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/notation/MusicXml.cpp)

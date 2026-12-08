@@ -27,6 +27,17 @@ juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, cons
     With o.notesOnly it is the same as the notes-only overload. */
 juce::MidiFile buildMidi (const Performance& perf, const Take& take, const InstrumentProfile& p, const ExportOptions& o = {});
 
+/** A clip note in ticks (tick 0 = start of the bar the take began in), after feel and legato rules. */
+struct TickNote
+{
+    double on, off;
+    int pitch, velocity;
+    Articulation articulation;
+};
+
+/** The note timing the performance clip uses; shared by the MIDI writer and the lead sheet. */
+std::vector<TickNote> clipNotes (const Performance& perf, const Take& take, const InstrumentProfile& p, const ExportOptions& o = {});
+
 /** Writes the file; true on success. */
 bool writeMidiFile (const juce::MidiFile& f, const juce::File& dest);
 } // namespace v2l

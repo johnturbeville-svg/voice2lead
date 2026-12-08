@@ -21,6 +21,7 @@ private:
     void refreshFromResult();
     void chooseFileToLoad();
     void chooseFileToSave();
+    void saveLeadSheet (bool tenorBb);
 
     Voice2LeadProcessor& proc;
     using Attach = juce::AudioProcessorValueTreeState;
@@ -32,6 +33,7 @@ private:
     juce::TextButton profileButton { "Profile..." };
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
     juce::TextButton previewButton { "Preview" };
+    juce::TextButton leadSheetButton { "Lead sheet..." };
     juce::ToggleButton notesOnlyButton { "Notes only" };
     juce::ComboBox keyBox, snapBox, feelBox;
     juce::Slider strengthSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };

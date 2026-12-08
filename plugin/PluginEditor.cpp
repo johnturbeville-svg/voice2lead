@@ -104,6 +104,19 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     noteStrip.onRedo = [this] { proc.redo(); };
     for (auto* b : { &undoButton, &redoButton, &restoreButton, &previewButton }) addAndMakeVisible (b);
     previewButton.onClick = [this] { if (proc.isPreviewing()) proc.stopPreview(); else proc.startPreview(); };
+    addAndMakeVisible (leadSheetButton);
+    leadSheetButton.setTooltip ("Save the part as sheet music (MusicXML) for MuseScore, Finale or Sibelius");
+    leadSheetButton.onClick = [this]
+    {
+        juce::PopupMenu m;
+        m.addItem (1, "Concert pitch");
+        m.addItem (2, juce::String::fromUTF8 ("Tenor sax in B\xe2\x99\xad (written a 9th up)"));
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&leadSheetButton),
+                         [safe = juce::Component::SafePointer<Voice2LeadEditor> (this)] (int choice)
+                         {
+                             if (safe != nullptr && choice > 0) safe->saveLeadSheet (choice == 2);
+                         });
+    };
     previewButton.setTooltip ("Hear the clip with a simple built-in sax-like sound (keyswitches are silent)");
     undoButton.onClick = [this] { proc.undo(); };
     redoButton.onClick = [this] { proc.redo(); };
@@ -148,6 +161,7 @@ void Voice2LeadEditor::timerCallback()
     redoButton.setEnabled (proc.canRedo());
     restoreButton.setEnabled (! proc.getTake().audio.empty());
     previewButton.setEnabled (! proc.getPerformance().notes.empty());
+    leadSheetButton.setEnabled (! proc.getPerformance().notes.empty());
     previewButton.setButtonText (proc.isPreviewing() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x96\xb6 Preview"));
     repaint (meterArea);
 }
@@ -183,6 +197,24 @@ void Voice2LeadEditor::chooseFileToSave()
                               if (f == juce::File()) return;
                               if (! f.hasFileExtension ("mid")) f = f.withFileExtension ("mid");
                               if (! v2l::writeMidiFile (proc.makeClip(), f))
+                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't save",
+                                                                          "Voice2Lead couldn't write " + f.getFullPathName());
+                          });
+}
+
+void Voice2LeadEditor::saveLeadSheet (bool tenorBb)
+{
+    chooser = std::make_unique<juce::FileChooser> ("Save lead sheet",
+        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (tenorBb ? "Voice2Lead tenor.musicxml" : "Voice2Lead.musicxml"),
+        "*.musicxml");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this, tenorBb] (const juce::FileChooser& fc)
+                          {
+                              auto f = fc.getResult();
+                              if (f == juce::File()) return;
+                              if (! f.hasFileExtension ("musicxml")) f = f.withFileExtension ("musicxml");
+                              if (! f.replaceWithText (proc.makeLeadSheet (tenorBb)))
                                   juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't save",
                                                                           "Voice2Lead couldn't write " + f.getFullPathName());
                           });
@@ -255,6 +287,7 @@ void Voice2LeadEditor::resized()
     }
 
     auto bottom = r.removeFromBottom (40);
+    leadSheetButton.setBounds (bottom.removeFromRight (130).reduced (2));
     saveButton.setBounds (bottom.removeFromRight (130).reduced (2));
     dragHandle.setBounds (bottom.removeFromRight (140).reduced (2));
     bottom.removeFromRight (8);
