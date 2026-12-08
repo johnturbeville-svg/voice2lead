@@ -11,6 +11,15 @@ namespace v2l
 /** True when the host playhead moved backwards (loop wrap or seek), ignoring tiny rounding jitter. */
 inline bool playheadJumpedBack (double prevPpq, double nowPpq) { return nowPpq < prevPpq - 0.001; }
 
+/** Whether this block records, in a plugin host. The Record button (manual) runs until Stop, whatever the transport
+    does; Wait for Play (armed) records one pass of the transport. */
+inline bool shouldRecord (bool capturing, bool manual, bool armed, bool playing, bool wasPlaying, bool jumped)
+{
+    if (manual) return true;
+    if (capturing) return armed && playing && ! jumped; // stop, disarm, loop wrap or seek ends the take
+    return armed && playing && ! wasPlaying;            // a take starts only when the transport starts
+}
+
 /** Fixed-size mono recorder. prepare() allocates on the message thread; start/append/stop run on the
     audio thread without allocating or locking; takeSnapshot() reads on the message thread once stopped. */
 class CaptureBuffer

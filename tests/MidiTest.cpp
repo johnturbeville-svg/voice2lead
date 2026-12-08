@@ -1,3 +1,4 @@
+#include "TestProfile.h"
 #include <juce_core/juce_core.h>
 #include "midi/MidiExport.h"
 
@@ -125,7 +126,7 @@ struct MidiTest : juce::UnitTest
         }
 
         //== Performance clips ==========================================================================
-        const auto prof = v2l::soloTenorDefault();
+        const auto prof = everyArticulation();
         auto perfOf = [] (std::vector<v2l::Note> ns, std::vector<v2l::Articulation> arts)
         {
             v2l::Performance p;

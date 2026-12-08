@@ -68,7 +68,7 @@ The blueprint's "render path" choice is settled: Session Horns Pro, played by th
 
 ### 6.1 Workflow
 1. Insert Voice2Lead on the vocal mixer insert in FL.
-2. Click **Arm**. Capture starts when the host transport is playing and stops when it stops (one take per pass). In the standalone app, **Record** / **Stop** buttons drive capture, and **Load** opens WAV/AIFF.
+2. Press the big **Record** button and sing; press **Stop** when done (revised 2026-12-08: John found Arm-then-play-in-FL not obvious). Record works with FL's song stopped (the clip keeps the project tempo and starts on its own beat 1) or playing (the clip lines up with the bar Record was pressed in). Only Stop, or the 30 s cap, ends the take. No click or count-in (John's call). **Wait for Play** (the old Arm) still records one pass of the song, from FL's Play to Stop. In the standalone app, **Load** opens WAV/AIFF/MP3.
 3. On stop, analysis runs on a worker thread and the editor shows the result.
 4. John fixes anything flagged, then drags the **MIDI clip handle** onto the Session Horns channel or playlist, or clicks **Save .mid**.
 
@@ -172,5 +172,5 @@ Mapping rules for v1 (each rule is a small, testable function):
 
 ## 9. Open items to confirm with John
 
-1. The Solo Tenor patch's actual keyswitch layout, its articulation list, how legato is triggered, and whether keyswitches latch, all from John's install. Screenshots of the Kontakt keyswitch panel and Control page are enough. Needed before milestone 2, not before starting.
+1. ~~The Solo Tenor patch's keyswitch layout, articulation list and latching~~: confirmed from John's screenshots on 2026-12-08 (see `SoloTenorSax.json` defaults in `core/mapping/Profile.cpp`: C-1 Non Vibrato, C#-1 Vibrato, D-1 FoPiCre 2Beat, D#-1 Grace, E-1 Grace Vibrato, F-1 Growl, F#-1 Staccato, G-1 Rips, G#-1 Marcato Medium; Kontakt C-1 = MIDI 12; latching). Still open: how legato is triggered (Control page).
 2. That CC11 dynamics mode and Normal pitch-wheel mode are acceptable patch settings (saved as his default Kontakt preset).

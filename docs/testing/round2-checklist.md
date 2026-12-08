@@ -11,7 +11,7 @@ Tick each box as you go. If something's off, note the take and what you expected
 ## Growl
 - [ ] Hum a note with a throaty rattle (a growl, or a gargle-like buzz): the note gets the **Growl** articulation.
 - [ ] Sing a normal note with wide vibrato: it stays **Vibrato**, not Growl.
-- [ ] Check the Growl keyswitch lands on the growl patch in Session Horns Pro (default 21 in `SoloTenorSax.json` under "Growl"). If it's wrong, change it there and reload the plugin.
+- [ ] Check the Growl keyswitch lands on the growl patch in Session Horns Pro (F-1, MIDI 17, in `SoloTenorSax.json` under "Growl"). If it's wrong, change it there and reload the plugin.
 
 ## Beatbox → drums
 - [ ] Set **Mode** to **Drums**. Beatbox **"boom – tss – kah – tss"**: you get Kick, Hat, Snare, Hat in the note view.

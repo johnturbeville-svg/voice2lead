@@ -81,6 +81,12 @@ void Voice2LeadProcessor::loadProfile()
     juce::StringArray bad;
     if (! v2l::profileFromJson (file.loadFileAsString(), profile, &bad))
         profileNotice = "Profile file unreadable: using defaults.";
+    else if (! profile.confirmed) // written before the keyswitches were read off John's Kontakt: replace it, keep a copy
+    {
+        file.copyFileTo (file.getSiblingFile ("SoloTenorSax.old.json"));
+        profile = v2l::soloTenorDefault();
+        file.replaceWithText (v2l::profileToJson (profile));
+    }
     else if (! bad.isEmpty())
         profileNotice = "Profile: ignored " + bad.joinIntoString (", ") + " (must be numbers).";
 }
@@ -188,11 +194,15 @@ void Voice2LeadProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
 
         const bool armed = params.getRawParameterValue ("armed")->load() > 0.5f;
+        const bool manual = manualRecord.load();
         const bool jumped = pos.valid && v2l::playheadJumpedBack (lastPpq, ppq);
-        if (capture.isCapturing())
-            record = armed && playing && ! jumped; // stop, disarm, loop wrap or seek ends the take
-        else
-            record = armed && playing && ! wasPlaying; // a take starts only when the transport starts
+        if (manual && ! playing)
+        {
+            // Song stopped: no bar to line up with, so the clip starts at its own beat 1 but keeps the project tempo.
+            pos.valid = true;
+            pos.ppqAtStart = pos.barStartPpq = 0;
+        }
+        record = v2l::shouldRecord (capture.isCapturing(), manual, armed, playing, wasPlaying, jumped);
         wasPlaying = playing;
         lastPpq = ppq;
     }
@@ -280,8 +290,8 @@ void Voice2LeadProcessor::handleAsyncUpdate()
         notice = capture.overflowed() ? "Take full (30 s): recording stopped." : "";
         if (getSampleRate() > 0 && std::abs (getSampleRate() - takeRate) > 0.5)
             capture.prepare (getSampleRate(), maxTakeSeconds); // safe: the audio thread won't start while pending
-        if (isStandalone()) manualRecord = false;
-        else params.getParameter ("armed")->setValueNotifyingHost (0.0f); // so playback can't overwrite this take
+        manualRecord = false;
+        if (! isStandalone()) params.getParameter ("armed")->setValueNotifyingHost (0.0f); // so playback can't overwrite this take
         takePending = false;
         {
             const juce::ScopedLock sl (dataLock);
@@ -572,11 +582,11 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
 juce::String Voice2LeadProcessor::getStatus() const
 {
     juce::String s;
-    if (capture.isCapturing()) s = "Recording...";
+    if (capture.isCapturing()) s = "Recording... press Stop when you're done";
     else if (analyzing) s = "Analyzing...";
     else if (lastStatus.isNotEmpty()) s = notice.isNotEmpty() ? notice + " " + lastStatus : lastStatus;
-    else s = isStandalone() ? "Press Record and sing, or Load a WAV"
-                            : "Arm, press play in FL and sing";
+    else if (params.getRawParameterValue ("armed")->load() > 0.5f) s = "Waiting for Play: start the song in FL and sing";
+    else s = "Press Record and sing, then drag the MIDI out";
     if (profileNotice.isNotEmpty()) s = profileNotice + " " + s;
     if (kept.size() > 1 && ! capture.isCapturing())
         s << "  |  take " << (int) kept.size() << " of " << (int) kept.size() << " (right-click a note to use an earlier take)";

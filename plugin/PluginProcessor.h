@@ -48,8 +48,9 @@ public:
     juce::AudioProcessorValueTreeState params;
 
     bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
-    void startManualRecord() { manualRecord = true; }
-    void stopManualRecord() { manualRecord = false; }
+    // The Record button. Both switch Wait for Play off, so Stop always ends the take.
+    void startManualRecord() { disarm(); manualRecord = true; }
+    void stopManualRecord() { manualRecord = false; disarm(); }
     bool isRecording() const { return capture.isCapturing(); }
 
     bool loadAudioFile (const juce::File&);
@@ -102,6 +103,7 @@ private:
     void applyRefreshed();
     void refreshCurves(); // caller holds dataLock
 
+    void disarm() { params.getParameter ("armed")->setValueNotifyingHost (0.0f); }
     void parameterChanged (const juce::String& id, float) override;
     void loadProfile();
     void startAnalysis (v2l::Take t, bool newTake);
