@@ -1,0 +1,31 @@
+# Builds Voice2Lead with Microsoft's compiler on Windows and runs the tests, on every push,
+# so a Windows-only build break shows up here (red X on GitHub) before John opens Visual Studio.
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (Visual Studio, x64)
+        run: cmake -S . -B build -A x64
+
+      - name: Build plugin and tests (Release)
+        run: cmake --build build --config Release --parallel --target Voice2Lead_VST3 Voice2Lead_Standalone v2l_tests v2l_plugin_tests
+
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Keep the built VST3 for download
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voice2Lead-VST3-Windows
+          path: build/plugin/Voice2Lead_artefacts/Release/VST3/
+          retention-days: 14
