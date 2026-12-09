@@ -210,6 +210,24 @@ struct MidiTest : juce::UnitTest
             expect (firstCc >= 0 && firstCc <= firstOn);
         }
 
+        beginTest ("swellNotesHoldTheirLevel"); // the FoPiCre sample does the fp<, so CC11 mustn't do it again
+        {
+            auto p = perfOf ({ note (0.0, 1.0, 60), note (1.2, 1.6, 62) }, { A::FoPiCre2Beat, A::NonVibrato });
+            p.dynamics = { { 0, 60 }, { 2400, 120 }, { 19200, 40 }, { 43200, 110 }, { 60000, 70 } }; // 0.05 s loud, 0.4 s soft, 0.9 s loud, 1.25 s next note
+            std::vector<int> values;
+            int atNoteOn = -1;
+            for (auto& m : all (v2l::buildMidi (p, takeAt (120), prof)))
+            {
+                if (m.isControllerOfType (11)) values.push_back (m.getControllerValue());
+                if (m.isNoteOn() && m.getNoteNumber() == 60 && atNoteOn < 0) atNoteOn = values.empty() ? -1 : values.back();
+            }
+            expectEquals (atNoteOn, 120, "the level in effect when the swell note starts");
+            expect (std::find (values.begin(), values.end(), 40) == values.end(), "no dip inside the swell");
+            expect (std::find (values.begin(), values.end(), 110) == values.end(), "no rise inside the swell");
+            expect (std::find (values.begin(), values.end(), 120) != values.end(), "held at the forte attack");
+            expect (std::find (values.begin(), values.end(), 70) != values.end(), "the next note follows the voice again");
+        }
+
         beginTest ("bendResetBeforeEachNote");
         {
             auto p = perfOf ({ note (0.1, 0.3, 60), note (0.4, 0.3, 62) }, { A::NonVibrato, A::NonVibrato });
