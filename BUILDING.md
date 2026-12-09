@@ -1,5 +1,14 @@
 # Building Voice2Lead
 
+## Shortcut: download the plugin GitHub already built
+
+Every push to `main` is built on Windows by GitHub (the **Windows build** check; a green tick next to the latest commit means it built and every test passed).
+1. On the repo page, open **Actions → Windows build**, then the newest run with a green tick.
+2. Under **Artifacts**, download **Voice2Lead-VST3-Windows** (it's a .zip; you must be signed in to GitHub). Artifacts are kept for 14 days.
+3. Unzip it and copy the `Voice2Lead.vst3` folder to `C:\Program Files\Common Files\VST3\` (replace the old one, with FL closed), then go to step 8 below.
+
+Build it yourself (below) if you want a Debug build or a run is older than 14 days.
+
 ## Windows 11 (Visual Studio 2026)
 
 1. Install Visual Studio 2026 with the **Desktop development with C++** workload. It includes CMake. You also need **Git for Windows**, because the first configure downloads JUCE 9.0.6 with git.
