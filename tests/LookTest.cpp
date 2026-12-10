@@ -95,6 +95,25 @@ struct LookTest : juce::UnitTest
             file.deleteFile();
         }
 
+        beginTest ("triggersPanelFits");
+        {
+            Voice2LeadProcessor proc;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+            ed->setSize (1190, 380); // the smallest the window goes
+            juce::Button* tr = nullptr;
+            for (auto* c : ed->getChildren())
+                if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "Triggers...") tr = b;
+            expect (tr != nullptr && tr->isVisible());
+            if (tr != nullptr)
+            {
+                tr->onClick();
+                juce::CallOutBox* box = nullptr;
+                for (auto* c : ed->getChildren()) if (auto* b = dynamic_cast<juce::CallOutBox*> (c)) box = b;
+                expect (box != nullptr && ed->getLocalBounds().contains (box->getBounds()), "the panel opens inside the plugin window");
+                keep (ed->createComponentSnapshot (ed->getLocalBounds()), "triggers-panel");
+            }
+        }
+
         beginTest ("keyswitchPanelFitsAndShowsJohnsSlots");
         {
             Voice2LeadProcessor proc;

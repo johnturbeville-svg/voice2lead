@@ -179,9 +179,52 @@ struct ProcessorTest : juce::UnitTest
             expectEquals ((int) plain ("snapType"), (int) v2l::SnapType::Blues);
             expectEquals ((int) plain ("feelGrid"), (int) v2l::FeelGrid::EighthTriplet);
             expectEquals (plain ("feelStrength"), 50.0f);
+            expectEquals ((int) plain ("trigGrowl"), 2, "blues growls on accents");
+            expectEquals (plain ("trigGrace"), 50.0f);
             rig.proc.applyStyle (v2l::Style::Original);
             expectEquals ((int) plain ("snapType"), 0);
             expectEquals ((int) plain ("feelGrid"), 0);
+            expectEquals ((int) plain ("trigGrowl"), 1);
+        }
+
+        beginTest ("projectSavedBeforeTriggersKeepsItsStyleLeaning");
+        {
+            juce::ValueTree params ("Params");
+            juce::ValueTree style ("PARAM");
+            style.setProperty ("id", "style", nullptr).setProperty ("value", (int) v2l::Style::Latin, nullptr);
+            params.appendChild (style, nullptr);
+            juce::ValueTree state ("Voice2LeadState");
+            state.appendChild (params, nullptr);
+            juce::MemoryOutputStream out;
+            state.writeToStream (out);
+            Rig rig;
+            rig.proc.setStateInformation (out.getData(), (int) out.getDataSize());
+            expectEquals (rig.proc.params.getRawParameterValue ("trigStaccato")->load(), 250.0f, "Latin's staccato");
+        }
+
+        beginTest ("silentTakeSaysWhatToFixInFL");
+        {
+            Rig rig;
+            rig.amp = 0.0f; // FL's "Monitor external input: When armed" hands the plugin silence
+            rig.recordTake (200);
+            rig.settle();
+            expect (rig.proc.getStatus().contains ("Monitor external input"), rig.proc.getStatus());
+            rig.amp = 0.5f;
+            rig.recordTake (100);
+            rig.settle();
+            expect (! rig.proc.getStatus().contains ("Monitor external input"), rig.proc.getStatus());
+        }
+
+        beginTest ("triggerChangeRemapsTheNotes");
+        {
+            Rig rig;
+            rig.recordTake (100); // about 1 s
+            rig.settle();
+            expectEquals ((int) rig.proc.getPerformance().notes.size(), 1);
+            rig.setParam ("maxNote", 0.5f);
+            rig.settle();
+            const auto& n = rig.proc.getPerformance().notes[0];
+            expectWithinAbsoluteError ((double) (n.endSample - n.startSample) / rig.proc.getTake().sampleRate, 0.5, 0.001);
         }
 
         beginTest ("disarmsAfterATakeSoPlaybackDoesNotOverwriteIt");

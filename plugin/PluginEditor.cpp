@@ -72,6 +72,97 @@ private:
     std::array<Slot, (size_t) v2l::numSlots> slots;
     juce::TextButton fileButton { "Show profile file" };
 };
+/** When each articulation plays, in two columns. Every control is a plug-in parameter, so FL saves it with the project. */
+class TriggersPanel : public juce::Component
+{
+public:
+    explicit TriggersPanel (Voice2LeadProcessor& p)
+    {
+        using Attach = juce::AudioProcessorValueTreeState;
+        addAndMakeVisible (title);
+        title.setFont (labelFont (17.0f));
+        title.setText ("When each articulation plays. Picking a Style sets these; then change any.", juce::dontSendNotification);
+        const std::pair<const char*, const char*> entries[] = { // left column, then right
+            { "trigStaccatissimo", "Staccatissimo: detached notes under" }, { "trigStaccato", "Staccato: detached notes under" },
+            { "trigMarcato", "Marcato: hard attacks from" }, { "trigGrace", "Grace: scoops of at least" }, { "trigRip", "Rip: scoops over" },
+            { "trigVibratoMin", "Vibrato (sung): notes from" }, { "trigAddVibrato", "Add vibrato: notes held over" },
+            { "trigGrowl", "Growl" }, { "ornaments", "Turns & trills: notes under" }, { "maxNote", "Max note length" } };
+        for (auto [id, text] : entries)
+        {
+            auto& r = *rows.emplace_back (std::make_unique<Row>());
+            r.label.setText (text, juce::dontSendNotification);
+            r.label.setFont (labelFont (16.0f));
+            addAndMakeVisible (r.label);
+            const juce::String pid (id);
+            if (pid == "trigGrowl")
+            {
+                if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (p.params.getParameter (id))) r.box.addItemList (choice->choices, 1);
+                r.box.setTitle (text);
+                r.boxAttach = std::make_unique<Attach::ComboBoxAttachment> (p.params, id, r.box);
+                addAndMakeVisible (r.box);
+                continue;
+            }
+            if (pid == "ornaments") // an on/off switch, then the "very short" length
+            {
+                r.toggle.setButtonText ("On");
+                r.toggleAttach = std::make_unique<Attach::ButtonAttachment> (p.params, id, r.toggle);
+                addAndMakeVisible (r.toggle);
+                id = "trigOrnament";
+            }
+            r.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 86, 24);
+            r.slider.setWantsKeyboardFocus (true);
+            r.slider.setTitle (text);
+            r.sliderAttach = std::make_unique<Attach::SliderAttachment> (p.params, id, r.slider);
+            addAndMakeVisible (r.slider);
+        }
+        rows[1]->label.setTooltip ("Short notes with a gap after them. Staccatissimo is checked first.");
+        rows[5]->label.setTooltip ("Vibrato you sang plays only on notes at least this long.");
+        rows[6]->label.setTooltip ("Off: only sung vibrato. Otherwise every note held this long gets vibrato.");
+        rows[7]->label.setTooltip ("Off, only where you growled, or also on long hard attacks.");
+        rows[8]->label.setTooltip ("Runs of very short notes stepping back and forth become an even trill or turn "
+                                   "(one Sax Trill note if a keyswitch slot has Sax Trill).");
+        rows[9]->label.setTooltip ("Notes longer than this are cut short: stops a wobbly held note running on. Off = as sung.");
+        setSize (2 * colWidth + 30, 44 + 5 * rowHeight + 14);
+    }
+
+    /** Unlinks every control from the parameters. The call-out box is deleted later, asynchronously, and by then
+        the plugin (and its parameters) may be gone. */
+    void detach()
+    {
+        for (auto& r : rows) { r->sliderAttach.reset(); r->toggleAttach.reset(); r->boxAttach.reset(); }
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10);
+        title.setBounds (r.removeFromTop (34));
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            auto& row = *rows[i];
+            auto line = juce::Rectangle<int> (r.getX() + (int) (i / 5) * (colWidth + 10), r.getY() + (int) (i % 5) * rowHeight, colWidth, rowHeight)
+                            .reduced (0, 3);
+            row.label.setBounds (line.removeFromLeft (276));
+            if (row.toggle.isVisible()) row.toggle.setBounds (line.removeFromLeft (62));
+            if (row.box.isVisible()) row.box.setBounds (line);
+            else row.slider.setBounds (line);
+        }
+    }
+
+private:
+    static constexpr int colWidth = 560, rowHeight = 38;
+    struct Row
+    {
+        juce::Label label;
+        juce::Slider slider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+        juce::ToggleButton toggle;
+        juce::ComboBox box;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAttach;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAttach;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> boxAttach;
+    };
+    juce::Label title;
+    std::vector<std::unique_ptr<Row>> rows;
+};
 } // namespace
 
 Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEditor (p), proc (p)
@@ -84,7 +175,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &recordButton, &armButton, &loadButton, &instrumentBox, &modeBox, &sensitivity, &offset, &styleBox, &keyBox, &snapBox,
-             &notesOnlyButton, &profileButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
+             &notesOnlyButton, &profileButton, &triggersButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
              &previewButton, &undoButton, &redoButton, &restoreButton, &saveButton, &leadSheetButton })
     {
         c->setExplicitFocusOrder (order++);
@@ -207,6 +298,15 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
                                                                 getLocalArea (&profileButton, profileButton.getLocalBounds()), this);
     };
 
+    addAndMakeVisible (triggersButton);
+    triggersButton.setTooltip ("Choose when each articulation plays, turns and trills, and the longest note");
+    triggersButton.onClick = [this]
+    {
+        auto panel = std::make_unique<TriggersPanel> (proc);
+        triggersPanel = panel.get();
+        triggersBox = &juce::CallOutBox::launchAsynchronously (std::move (panel), getLocalArea (&triggersButton, triggersButton.getLocalBounds()), this);
+    };
+
     addAndMakeVisible (noteStrip);
     noteStrip.onEdit = [this] (v2l::Notes n) { proc.applyEdit (std::move (n)); };
     noteStrip.onUndo = [this] { proc.undo(); };
@@ -252,6 +352,8 @@ Voice2LeadEditor::~Voice2LeadEditor()
 {
     juce::PopupMenu::dismissAllActiveMenus(); // open menus use our look: close them before it goes
     if (keyswitchBox != nullptr) keyswitchBox->dismiss();
+    if (auto* panel = dynamic_cast<TriggersPanel*> (triggersPanel.getComponent())) panel->detach();
+    if (triggersBox != nullptr) triggersBox->dismiss();
     setLookAndFeel (nullptr);
     proc.onNotesChanged = nullptr;
 }
@@ -283,7 +385,7 @@ void Voice2LeadEditor::timerCallback()
     const bool drums = proc.isDrumsMode();
     leadSheetButton.setEnabled (! drums && ! proc.getPerformance().notes.empty());
     for (auto* c : { (juce::Component*) &keyBox, (juce::Component*) &snapBox, (juce::Component*) &notesOnlyButton, (juce::Component*) &instrumentBox,
-                     (juce::Component*) &styleBox })
+                     (juce::Component*) &styleBox, (juce::Component*) &triggersButton })
         c->setEnabled (! drums);
     previewButton.setToggleState (proc.isPreviewing(), juce::dontSendNotification);
     previewButton.setButtonText (proc.isPreviewing() ? juce::String::fromUTF8 ("\xe2\x96\xa0 Stop") : juce::String::fromUTF8 ("\xe2\x96\xb6 Preview"));
@@ -409,9 +511,10 @@ void Voice2LeadEditor::resized()
     }
 
     auto lastCol = group (130);
-    notesOnlyButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
-    profileButton.setBounds (lastCol.removeFromTop (38).reduced (0, 2));
-    keepTakesButton.setBounds (lastCol.removeFromTop (36).reduced (0, 3));
+    notesOnlyButton.setBounds (lastCol.removeFromTop (28));
+    profileButton.setBounds (lastCol.removeFromTop (28).reduced (0, 1));
+    triggersButton.setBounds (lastCol.removeFromTop (28).reduced (0, 1));
+    keepTakesButton.setBounds (lastCol.removeFromTop (28));
 
     auto feelCol = group (230);
     for (auto [comp, label] : { std::pair<juce::Component*, juce::Label*> { &feelBox, &feelLabel },

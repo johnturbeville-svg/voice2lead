@@ -137,6 +137,35 @@ struct CurveTest : juce::UnitTest
             expect (p.notes.size() == 1 && p.notes[0].articulation == v2l::Articulation::Vibrato);
             expectEquals ((int) p.gestures.size(), (int) p.notes.size());
         }
+
+        beginTest ("sungTrillComesOutEven");
+        {
+            // A ragged A3-B3 trill (as sung), then a held A3.
+            using synth::sine, synth::midiToHz;
+            const double a = midiToHz (57), b = midiToHz (59);
+            v2l::Take t;
+            t.sampleRate = sr;
+            t.audio = synth::concat ({ sine (a, 0.09, sr), sine (b, 0.12, sr), sine (a, 0.08, sr), sine (b, 0.11, sr),
+                                       sine (a, 0.10, sr), sine (b, 0.09, sr), sine (a, 0.9, sr) });
+            const auto r = v2l::analyzeTake (t);
+
+            // John's slots have no Sax Trill: the trill is written out, every note the same length.
+            const auto john = v2l::mapPerformance (r.notes, r.frames, t, v2l::soloTenorDefault());
+            expectEquals ((int) john.notes.size(), 7);
+            int maxLen = 0, minLen = 1 << 30;
+            for (size_t i = 0; i + 1 < john.notes.size(); ++i)
+            {
+                maxLen = std::max (maxLen, (int) (john.notes[i].endSample - john.notes[i].startSample));
+                minLen = std::min (minLen, (int) (john.notes[i].endSample - john.notes[i].startSample));
+            }
+            expect (maxLen - minLen <= 1, "trill notes are even: " + juce::String (minLen) + ".." + juce::String (maxLen));
+
+            // With a Sax Trill Whole keyswitch: one trill note, then the held note.
+            const auto withTrill = v2l::mapPerformance (r.notes, r.frames, t, everyArticulation());
+            expectEquals ((int) withTrill.notes.size(), 2);
+            expect (withTrill.notes[0].articulation == v2l::Articulation::TrillWhole && withTrill.notes[0].midiPitch == 57);
+            expectEquals ((int) withTrill.gestures.size(), 2);
+        }
     }
 };
 
