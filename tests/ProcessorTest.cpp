@@ -301,6 +301,7 @@ struct ClipTest : juce::UnitTest
         beginTest ("clipCarriesKeyswitches");
         {
             Rig rig;
+            rig.setParam ("kontaktDynamics", 0.0f); // Midi CC11
             rig.recordTake (100);
             rig.settle();
             const int ks = rig.proc.getProfile().keyswitch[(size_t) rig.proc.getPerformance().notes.at (0).articulation];
@@ -312,6 +313,21 @@ struct ClipTest : juce::UnitTest
             }
             expect (sawKs, "keyswitch " + juce::String (ks));
             expect (sawCc, "dynamics");
+        }
+
+        beginTest ("kontaktFactorySettingsByDefault");
+        {
+            Rig rig; // Velocity + Doits/Falls on note: no CC dynamics, no pitch wheel, keyswitches still sent
+            rig.recordTake (100);
+            rig.settle();
+            bool sawKs = false;
+            const int ks = rig.proc.getProfile().keyswitch[(size_t) rig.proc.getPerformance().notes.at (0).articulation];
+            for (auto& m : events (rig.proc.makeClip()))
+            {
+                expect (! m.isController() && ! m.isPitchWheel());
+                sawKs = sawKs || (m.isNoteOn() && m.getNoteNumber() == ks);
+            }
+            expect (sawKs, "keyswitch " + juce::String (ks));
         }
 
         beginTest ("notesOnlyParameterStripsExtras");

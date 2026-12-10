@@ -28,3 +28,15 @@ Do round 3 first (the Record button and checking C1/G1). Tick each box as you go
 - [ ] **Reggae**: smooth and plain, with no growls. Snap is Minor Pentatonic.
 - [ ] After picking a style, change Swing or Snap by hand, save the FL project and reopen it. Your hand changes are kept, and the style isn't applied again.
 - [ ] Which styles sound right on Session Horns? Tell me which to push further, and in which direction.
+
+## Kontakt CONTROL tab (Dynamic Control and Pitch Wheel)
+Voice2Lead now matches Kontakt's factory settings out of the box: **Velocity** and **Doits/Falls on note**. With those, the clip sends no CC11 and no pitch bend, so a scoop can't set off a fall sample.
+- [ ] Open **Keyswitches...**. The bottom row shows **Dynamic Control: Velocity** and **Pitch Wheel: Doits/Falls on note**, the same as Kontakt's CONTROL tab.
+- [ ] Drag a clip in. The piano roll's event lane shows no CC11 and no pitch bend. The notes still get louder and softer with your voice (velocity).
+- [ ] Now try the expressive setup. In Kontakt's CONTROL tab, pick **Midi CC11** and Pitch Wheel **Normal**. In Voice2Lead's Keyswitches... panel, pick the same two. Drag the clip in again. Long notes now swell and fade the way you sang them, and scoops bend up into the note.
+- [ ] Save the FL project and reopen it. Both menus keep what you picked for this project.
+- [ ] Which setup sounds better to you on a held note: Velocity or Midi CC11?
+
+## Alto Sax and Baritone Sax
+- [ ] The instrument menu now ends with **Alto Sax** and **Baritone Sax**. Pick each one with the matching Kontakt patch loaded. Red "too low/too high" limits follow Kontakt's blue keys: Alto C#2–A4, Bari C1–G#3 (Kontakt's note names).
+- [ ] Alto's keyswitch panel wasn't in your screenshots, so Voice2Lead starts it on Kontakt's factory slots and asks you to check. Open **Keyswitches...** with Alto selected and match it.

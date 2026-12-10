@@ -115,8 +115,9 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
 
     juce::MidiMessageSequence track;
     // Start state: dynamics at the first curve value, bend centred.
-    track.addEvent (juce::MidiMessage::controllerEvent (ch, p.dynamicsCC, perf.dynamics.empty() ? 100 : perf.dynamics.front().value), 0);
-    track.addEvent (centre, 0);
+    const bool cc = ! o.velocityDynamics, wheel = ! o.noPitchWheel;
+    if (cc) track.addEvent (juce::MidiMessage::controllerEvent (ch, p.dynamicsCC, perf.dynamics.empty() ? 100 : perf.dynamics.front().value), 0);
+    if (wheel) track.addEvent (centre, 0);
 
     // FoPiCre samples swell by themselves: hold the attack's level through the note so the voice doesn't swell it twice.
     auto isSwell = [] (Articulation a) { return a == Articulation::FoPiCre2Beat || a == Articulation::FoPiCre4Beat; };
@@ -129,7 +130,7 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
     for (size_t i = 0; i < perf.notes.size(); ++i) // added before the notes, so a tie in time still lands first
     {
         const auto& n = perf.notes[i];
-        if (! isSwell (n.articulation) || perf.dynamics.empty()) continue;
+        if (! cc || ! isSwell (n.articulation) || perf.dynamics.empty()) continue;
         int level = perf.dynamics.front().value;
         const auto attackEnd = n.startSample + (int64_t) (0.1 * take.sampleRate);
         for (auto& c : perf.dynamics)
@@ -158,7 +159,7 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
         }
         prevArt = n.articulation;
 
-        track.addEvent (centre, on); // never start a note bent
+        if (wheel) track.addEvent (centre, on); // never start a note bent
         track.addEvent (juce::MidiMessage::noteOn (ch, n.midiPitch, vel (n.velocity)), on);
 
         track.addEvent (juce::MidiMessage::noteOff (ch, n.midiPitch), off);
@@ -166,11 +167,14 @@ juce::MidiFile buildMidi (const Performance& perf, const Take& take, const Instr
     }
 
     for (auto& c : perf.dynamics)
-        if (! insideSwell (c.sample))
+        if (cc && ! insideSwell (c.sample))
             track.addEvent (juce::MidiMessage::controllerEvent (ch, p.dynamicsCC, juce::jlimit (0, 127, c.value)), t.ticks (c.sample));
-    for (auto& b : perf.bend)
-        track.addEvent (juce::MidiMessage::pitchWheel (ch, juce::jlimit (0, 16383, b.value + 8192)), t.ticks (b.sample));
-    track.addEvent (centre, lastTick); // leave the instrument in tune
+    if (wheel)
+    {
+        for (auto& b : perf.bend)
+            track.addEvent (juce::MidiMessage::pitchWheel (ch, juce::jlimit (0, 16383, b.value + 8192)), t.ticks (b.sample));
+        track.addEvent (centre, lastTick); // leave the instrument in tune
+    }
 
     return assemble (t, track, o.ppq);
 }

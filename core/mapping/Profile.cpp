@@ -39,7 +39,8 @@ void setSlotArticulation (InstrumentProfile& p, int slot, Articulation a)
 
 const char* instrumentName (Instrument i)
 {
-    static const char* names[] = { "Tenor Sax", "Trumpet", "Mute Trumpet", "Flugelhorn", "Tenor Trombone", "Bass Trombone", "Tuba" };
+    static const char* names[] = { "Tenor Sax", "Trumpet", "Mute Trumpet", "Flugelhorn", "Tenor Trombone", "Bass Trombone", "Tuba",
+                                   "Alto Sax", "Baritone Sax" };
     static_assert (std::size (names) == (size_t) Instrument::Count);
     return i < Instrument::Count ? names[(int) i] : "";
 }
@@ -48,15 +49,19 @@ InstrumentProfile defaultProfile (Instrument i)
 {
     auto p = soloTenorDefault();
     if (i == Instrument::TenorSax) return p;
-    // Concert-pitch MIDI ranges of each horn's usual solo register.
-    // shortcut: textbook ranges, not read off Kontakt; replace with each patch's blue keys once John sends them.
+    // Concert-pitch MIDI ranges. Trumpet, Mute Trumpet, Alto and Bari are Kontakt's blue keys (John's screenshots, 2026-12-10).
+    // shortcut: Flugelhorn and the trombones and tuba are textbook ranges; replace with their blue keys once John sends them.
     struct Range { int low, high; };
-    static const Range ranges[] = { { 44, 76 }, { 52, 84 }, { 52, 82 }, { 52, 82 }, { 40, 74 }, { 34, 67 }, { 26, 60 } };
+    static const Range ranges[] = { { 44, 76 }, { 52, 89 }, { 52, 84 }, { 52, 82 }, { 40, 74 }, { 34, 67 }, { 26, 60 }, { 49, 81 }, { 36, 68 } };
+    static_assert (std::size (ranges) == (size_t) Instrument::Count);
     p.name = instrumentName (i);
     p.lowNote = ranges[(int) i].low;
     p.highNote = ranges[(int) i].high;
-    p.confirmed = false;
-    for (auto a : { Articulation::TrillSemi, Articulation::TrillWhole }) p.keyswitch[(size_t) a] = -1; // sax-only
+    p.confirmed = i == Instrument::Trumpet || i == Instrument::MuteTrumpet || i == Instrument::BaritoneSax;
+    for (auto& k : p.keyswitch)
+        if (k == firstSlotNote + numSlots - 1) k = -1; // G#-1 is empty in Kontakt's factory panel
+    if (i != Instrument::AltoSax && i != Instrument::BaritoneSax)
+        for (auto a : { Articulation::TrillSemi, Articulation::TrillWhole }) p.keyswitch[(size_t) a] = -1; // sax-only
     return p;
 }
 

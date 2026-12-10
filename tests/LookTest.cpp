@@ -27,7 +27,7 @@ struct LookTest : juce::UnitTest
         beginTest ("portraitLoads");
         {
             const auto img = vrfxPortrait();
-            expect (img.isValid() && img.getWidth() == 160 && img.getHeight() == 160);
+            expect (img.isValid() && img.getWidth() == 512 && img.getHeight() == 512, "sharp at 200% scaling");
         }
 
         beginTest ("logoBarDrawsChromeAndGlass");

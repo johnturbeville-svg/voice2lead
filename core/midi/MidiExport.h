@@ -16,6 +16,9 @@ struct ExportOptions
     FeelGrid grid = FeelGrid::Off; // keep your feel: quantize toward this grid...
     float strength = 0.0f;         // ...by this much (0..1)
     float swing = 0.0f;            // and delay off-beats (0..1, 1 = triplet shuffle)
+    // Kontakt's CONTROL tab: Dynamic Control = Velocity ignores CC dynamics; Pitch Wheel = Doits/Falls fires a sample on any bend.
+    bool velocityDynamics = false; // send no dynamics CC (note velocities still follow the voice)
+    bool noPitchWheel = false;     // send no pitch wheel at all
 };
 
 /** Format-1 MIDI file: track 0 = tempo + time signature, track 1 = notes. Tick 0 = the start of the bar

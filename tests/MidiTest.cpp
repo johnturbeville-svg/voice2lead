@@ -284,6 +284,23 @@ struct MidiTest : juce::UnitTest
             }
         }
 
+        beginTest ("kontaktVelocityAndDoitsFalls");
+        {
+            auto p = perfOf ({ note (0.1, 0.3, 60) }, { A::Vibrato });
+            p.dynamics = { { 4800, 90 } };
+            p.bend = { { 4800, -3000 } };
+            v2l::ExportOptions o;
+            o.velocityDynamics = o.noPitchWheel = true;
+            bool sawKs = false, sawNote = false;
+            for (auto& m : all (v2l::buildMidi (p, takeAt (120), prof, o)))
+            {
+                expect (! m.isController() && ! m.isPitchWheel());
+                sawKs = sawKs || isKs (m);
+                sawNote = sawNote || (m.isNoteOn() && m.getNoteNumber() == 60);
+            }
+            expect (sawKs && sawNote, "keyswitches and notes still sent");
+        }
+
         beginTest ("writeFailsForBadPath");
         expect (! v2l::writeMidiFile (v2l::buildMidi ({}, takeAt (120)), juce::File ("/nonexistent-dir/x/y.mid")));
     }

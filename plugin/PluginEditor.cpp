@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "midi/MidiExport.h"
+#include <tuple>
 
 namespace
 {
@@ -45,9 +46,28 @@ public:
         }
         addAndMakeVisible (fileButton);
         fileButton.onClick = [this] { proc.currentProfileFile().revealToUser(); };
-        title.setText (juce::String (v2l::instrumentName (proc.getInstrument())) + " keyswitches: set these the same as Kontakt's KEYSWITCHES panel",
+        // Kontakt's CONTROL tab, saved with this project.
+        for (auto [box, label, id] : { std::tuple { &dynamicsBox, &dynamicsLabel, "kontaktDynamics" }, std::tuple { &wheelBox, &wheelLabel, "kontaktWheel" } })
+        {
+            const auto* choice = dynamic_cast<juce::AudioParameterChoice*> (proc.params.getParameter (id));
+            box->addItemList (choice->choices, 1);
+            box->setSelectedItemIndex (choice->getIndex(), juce::dontSendNotification);
+            // No attachment: this call-out can outlive the processor by a moment when the editor closes.
+            box->onChange = [this, box, id]
+            {
+                if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (proc.params.getParameter (id))) *c = box->getSelectedItemIndex(); // tells FL too
+            };
+            box->setTitle (choice->name);
+            label->setText (choice->name.fromFirstOccurrenceOf ("Kontakt ", false, false), juce::dontSendNotification);
+            label->setFont (labelFont (16.0f));
+            addAndMakeVisible (*label);
+            addAndMakeVisible (*box);
+        }
+        dynamicsBox.setTooltip ("Kontakt CONTROL tab, Dynamic Control. Velocity: Voice2Lead sends no CC11. Midi CC11: the sax swells with your voice");
+        wheelBox.setTooltip ("Kontakt CONTROL tab, Pitch Wheel. Doits/Falls: Voice2Lead sends no pitch bend, or it would trigger falls");
+        title.setText (juce::String (v2l::instrumentName (proc.getInstrument())) + ": set these the same as Kontakt's KEYSWITCHES panel and CONTROL tab",
                        juce::dontSendNotification);
-        setSize (3 * 250 + 20, 40 + 3 * 44 + 50);
+        setSize (3 * 250 + 20, 40 + 3 * 44 + 50 + 44);
     }
 
     void resized() override
@@ -55,6 +75,13 @@ public:
         auto r = getLocalBounds().reduced (10);
         title.setBounds (r.removeFromTop (34));
         fileButton.setBounds (r.removeFromBottom (40).removeFromRight (170).reduced (2));
+        auto control = r.removeFromBottom (44).reduced (4);
+        for (auto [label, box] : { std::pair { &dynamicsLabel, &dynamicsBox }, std::pair { &wheelLabel, &wheelBox } })
+        {
+            auto half = control.removeFromLeft (r.getWidth() / 2);
+            label->setBounds (half.removeFromLeft (170));
+            box->setBounds (half.reduced (4, 0));
+        }
         const int colW = r.getWidth() / 3;
         for (int s = 0; s < v2l::numSlots; ++s) // Kontakt fills columns top to bottom
         {
@@ -71,6 +98,8 @@ private:
     juce::Label title;
     std::array<Slot, (size_t) v2l::numSlots> slots;
     juce::TextButton fileButton { "Show profile file" };
+    juce::Label dynamicsLabel, wheelLabel;
+    juce::ComboBox dynamicsBox, wheelBox;
 };
 /** When each articulation plays, in two columns. Every control is a plug-in parameter, so FL saves it with the project. */
 class TriggersPanel : public juce::Component
@@ -290,7 +319,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     notesOnlyAttach = std::make_unique<Attach::ButtonAttachment> (proc.params, "notesOnly", notesOnlyButton);
     notesOnlyButton.setTooltip ("Drag plain notes only: no keyswitches, dynamics or bends");
     addAndMakeVisible (profileButton);
-    profileButton.setTooltip ("Match Voice2Lead's keyswitches to your Session Horns Pro keyswitch panel");
+    profileButton.setTooltip ("Match Voice2Lead to your Session Horns Pro keyswitch panel and CONTROL tab");
     profileButton.onClick = [this]
     {
         // Inside the plugin window, so it inherits the look and goes away with the editor.

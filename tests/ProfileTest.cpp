@@ -88,6 +88,10 @@ struct ProfileTest : juce::UnitTest
             expect (trumpet.lowNote > 44 && trumpet.highNote > 76, "trumpet sits above the tenor");
             expectEquals (ks (trumpet, Articulation::Vibrato), 13, "same slots as the tenor to start");
             expect (v2l::defaultProfile (v2l::Instrument::TenorSax).confirmed);
+            expect (trumpet.confirmed && v2l::slotArticulation (trumpet, 8) == Articulation::Count, "Kontakt's factory panel: G#-1 empty");
+            const auto alto = v2l::defaultProfile (v2l::Instrument::AltoSax), bari = v2l::defaultProfile (v2l::Instrument::BaritoneSax);
+            expect (alto.name == "Alto Sax" && alto.lowNote == 49 && alto.highNote == 81, "alto: Kontakt's C#2..A4");
+            expect (bari.confirmed && bari.lowNote == 36 && bari.highNote == 68, "bari: Kontakt's C1..G#3");
         }
 
         beginTest ("slots");

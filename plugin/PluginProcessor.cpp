@@ -78,7 +78,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
              std::make_unique<AudioParameterFloat> (ParameterID { "trigOrnament", 1 }, "Ornament notes under (ms)",
                                                     NormalisableRange<float> (50.0f, 300.0f, 5.0f), 160.0f, units (" ms", 0)),
              std::make_unique<AudioParameterFloat> (ParameterID { "maxNote", 1 }, "Max note length (s, 0 = off)",
-                                                    NormalisableRange<float> (0.0f, 8.0f, 0.1f), 0.0f, units (" s", 1, true)) };
+                                                    NormalisableRange<float> (0.0f, 8.0f, 0.1f), 0.0f, units (" s", 1, true)),
+             // Set the same as Kontakt's Session Horns CONTROL tab in this project.
+             std::make_unique<AudioParameterChoice> (ParameterID { "kontaktDynamics", 1 }, "Kontakt Dynamic Control",
+                                                     StringArray { "Midi CC11", "Velocity" }, 1), // Kontakt's factory setting
+             std::make_unique<AudioParameterChoice> (ParameterID { "kontaktWheel", 1 }, "Kontakt Pitch Wheel",
+                                                     StringArray { "Normal", "Doits/Falls on note", "Doits/Falls on rel." }, 1) };
 }
 
 // Parameters whose change re-makes the notes.
@@ -141,10 +146,10 @@ void Voice2LeadProcessor::loadProfile()
     juce::StringArray bad;
     if (! v2l::profileFromJson (file.loadFileAsString(), profile, &bad))
         profileNotice = "Profile file unreadable: using defaults.";
-    else if (! profile.confirmed && loadedInstrument == v2l::Instrument::TenorSax) // the placeholder from before John's Kontakt was read: replace it, keep a copy
+    else if (! profile.confirmed && v2l::defaultProfile (loadedInstrument).confirmed) // a placeholder from before John's Kontakt was read: replace it, keep a copy
     {
-        file.copyFileTo (file.getSiblingFile ("SoloTenorSax.old.json"));
-        profile = v2l::soloTenorDefault();
+        file.copyFileTo (file.getSiblingFile (file.getFileNameWithoutExtension() + ".old.json"));
+        profile = v2l::defaultProfile (loadedInstrument);
         file.replaceWithText (v2l::profileToJson (profile));
     }
     else if (! bad.isEmpty())
@@ -183,6 +188,8 @@ v2l::ExportOptions Voice2LeadProcessor::exportOptions() const
     o.grid = (v2l::FeelGrid) (int) params.getRawParameterValue ("feelGrid")->load();
     o.strength = params.getRawParameterValue ("feelStrength")->load() / 100.0f;
     o.swing = params.getRawParameterValue ("swing")->load() / 100.0f;
+    o.velocityDynamics = params.getRawParameterValue ("kontaktDynamics")->load() > 0.5f;
+    o.noPitchWheel = params.getRawParameterValue ("kontaktWheel")->load() > 0.5f;
     return o;
 }
 
