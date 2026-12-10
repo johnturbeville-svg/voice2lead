@@ -34,6 +34,7 @@ private:
     juce::TextButton loadButton { "Load..." };
     juce::TextButton saveButton { "Save .mid..." };
     juce::TextButton profileButton { "Keyswitches..." };
+    juce::TextButton triggersButton { "Triggers..." };
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
     juce::TextButton previewButton { "Preview" };
     juce::TextButton leadSheetButton { "Lead sheet..." };
@@ -55,7 +56,8 @@ private:
     std::unique_ptr<Attach::SliderAttachment> strengthAttach, swingAttach;
     std::unique_ptr<Attach::SliderAttachment> sensitivityAttach, offsetAttach;
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Component::SafePointer<juce::CallOutBox> keyswitchBox;
+    juce::Component::SafePointer<juce::CallOutBox> keyswitchBox, triggersBox;
+    juce::Component::SafePointer<juce::Component> triggersPanel; // its parameter links are cut when the editor closes
 
     juce::TooltipWindow tooltips { this, 600 };
     juce::Rectangle<int> meterArea;

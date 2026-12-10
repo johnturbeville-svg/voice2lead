@@ -21,6 +21,7 @@ Build it yourself (below) if you want a Debug build or a run is older than 14 da
    (the Standalone `.exe` is in the `Standalone` folder next to it).
 7. Copy `Voice2Lead.vst3` to `C:\Program Files\Common Files\VST3\`.
 8. In FL Studio: **Options → Manage plugins → Find installed plugins**, then add Voice2Lead to a mixer insert on your vocal track.
+9. On that mixer track, press **Ctrl+Enter** and set **Monitor external input** to **On**. FL's default (**When armed**) sends Voice2Lead silence unless the track is armed.
 
 ## Tests (Windows or Linux)
 

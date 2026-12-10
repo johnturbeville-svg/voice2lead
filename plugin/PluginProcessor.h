@@ -104,10 +104,14 @@ private:
     struct Settings // what a take's notes were made with
     {
         float sensitivity = -1; int root = 0, snap = 0; bool drums = false; int profileVersion = 0, style = 0;
+        v2l::Triggers triggers;
         bool operator== (const Settings& o) const { return juce::exactlyEqual (sensitivity, o.sensitivity) && root == o.root && snap == o.snap && drums == o.drums
-                                                           && profileVersion == o.profileVersion && style == o.style; }
+                                                           && profileVersion == o.profileVersion && style == o.style && triggers == o.triggers; }
     };
     Settings currentSettings() const;
+    v2l::Triggers currentTriggers() const;
+    void setStyleTriggers (v2l::Style);
+    juce::String noSoundHint() const; // what to fix when a take came in silent
     struct Finished { v2l::AnalysisResult result; v2l::Performance performance; Settings settings; bool newTake = true; };
     struct Refreshed { int id; v2l::AnalysisResult result; Settings settings; v2l::Performance perf; };
     void applyRefreshed();
@@ -126,7 +130,7 @@ private:
     std::vector<float> mono, previewBuf;
     v2l::PreviewSynth preview;
     juce::SpinLock previewLock; // setSequence (message thread) vs render (audio thread)
-    std::atomic<float> inputPeak { 0.0f };
+    std::atomic<float> inputPeak { 0.0f }, takePeak { 1.0f }; // takePeak: loudest sample of the take being recorded
     std::atomic<bool> manualRecord { false }, takePending { false }, clipping { false };
     bool wasPlaying = false;
     double lastPpq = 0;

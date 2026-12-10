@@ -57,56 +57,109 @@ StylePreset stylePreset (Style s)
     }
 }
 
-namespace
+bool Triggers::operator== (const Triggers& o) const
 {
-/** How a style leans the articulation choices. */
-struct Lean
-{
-    double staccatissimoMax = 0.08, staccatoMax = 0.15; // detached notes shorter than these (s)
-    double vibratoMinSec = 0;       // sung vibrato on a shorter note plays plain
-    double addVibratoSec = 1e9;     // held notes this long get vibrato even if none was sung
-    float graceMinCents = 80;       // smallest scoop that becomes a Grace
-    bool growlOnAccent = false, allowGrowl = true;
-};
+    using juce::exactlyEqual;
+    return exactlyEqual (staccatissimoMax, o.staccatissimoMax) && exactlyEqual (staccatoMax, o.staccatoMax)
+        && exactlyEqual (vibratoMinSec, o.vibratoMinSec) && exactlyEqual (addVibratoSec, o.addVibratoSec)
+        && exactlyEqual (graceMinCents, o.graceMinCents) && exactlyEqual (ripMinCents, o.ripMinCents)
+        && exactlyEqual (marcatoMinSec, o.marcatoMinSec) && growl == o.growl && ornaments == o.ornaments
+        && exactlyEqual (ornamentMaxSec, o.ornamentMaxSec) && exactlyEqual (maxNoteSec, o.maxNoteSec);
+}
 
-Lean leanFor (Style s)
+Triggers triggersFor (Style s)
 {
-    Lean l;
+    Triggers t;
+    using G = Triggers::Growl;
     switch (s)
     {
-        case Style::ModernJazz:  l.vibratoMinSec = 0.6; break;                          // straight tone, vibrato saved for long notes
-        case Style::FiftiesJazz: l.addVibratoSec = 0.5; l.graceMinCents = 50; break;    // warm vibrato and scoops
-        case Style::Blues:       l.growlOnAccent = true; l.graceMinCents = 50; break;   // dig in: growls and bends
-        case Style::Latin:       l.staccatissimoMax = 0.1; l.staccatoMax = 0.25; l.vibratoMinSec = 0.8; l.allowGrowl = false; break; // punchy
-        case Style::Reggae:      l.staccatoMax = 0.12; l.vibratoMinSec = 1.0; l.allowGrowl = false; break; // smooth and plain
+        case Style::ModernJazz:  t.vibratoMinSec = 0.6; break;                          // straight tone, vibrato saved for long notes
+        case Style::FiftiesJazz: t.addVibratoSec = 0.5; t.graceMinCents = 50; break;    // warm vibrato and scoops
+        case Style::Blues:       t.growl = G::SungAndAccents; t.graceMinCents = 50; break; // dig in: growls and bends
+        case Style::Latin:       t.staccatissimoMax = 0.1; t.staccatoMax = 0.25; t.vibratoMinSec = 0.8; t.growl = G::Off; break; // punchy
+        case Style::Reggae:      t.staccatoMax = 0.12; t.vibratoMinSec = 1.0; t.growl = G::Off; break; // smooth and plain
         default: break;
     }
-    return l;
+    return t;
 }
-} // namespace
 
 Articulation chooseArticulation (const Note&, const Gesture& g, double lengthSec, double gapAfterSec, const InstrumentProfile& p, double bpm,
-                                 Style style)
+                                 const Triggers& t)
 {
     using A = Articulation;
-    const auto lean = leanFor (style);
-    const bool vibrato = (g.vibrato && lengthSec >= lean.vibratoMinSec) || lengthSec >= lean.addVibratoSec;
+    const bool vibrato = (g.vibrato && lengthSec >= t.vibratoMinSec) || (t.addVibratoSec > 0 && lengthSec >= t.addVibratoSec);
+    const bool growl = t.growl != Triggers::Growl::Off
+                    && (g.growl || (t.growl == Triggers::Growl::SungAndAccents && g.accent && lengthSec >= 0.4));
     auto pick = [&]
     {
         const bool detached = gapAfterSec >= 0.03;
-        if (detached && lengthSec < lean.staccatissimoMax) return A::Staccatissimo;
-        if (detached && lengthSec < lean.staccatoMax) return A::Staccato;
-        if (g.scoopCents < -200.0f) return A::Rip;
-        if (g.scoopCents >= -150.0f && g.scoopCents <= -lean.graceMinCents) return vibrato ? A::GraceVibrato : A::Grace;
+        if (detached && lengthSec < t.staccatissimoMax) return A::Staccatissimo;
+        if (detached && lengthSec < t.staccatoMax) return A::Staccato;
+        if (g.scoopCents < -t.ripMinCents) return A::Rip;
+        if (g.scoopCents >= -t.ripMinCents && g.scoopCents <= -t.graceMinCents) return vibrato ? A::GraceVibrato : A::Grace;
         if (g.fallCents < -100.0f * (float) p.bendRangeSemitones) return A::Fall; // too big to bend: needs the Fall samples
         if (g.swell) return lengthSec * bpm / 60.0 >= 3.0 ? A::FoPiCre4Beat : A::FoPiCre2Beat; // the samples swell over 2 or 4 beats
-        if (lean.allowGrowl && (g.growl || (lean.growlOnAccent && g.accent && lengthSec >= 0.4))) return vibrato ? A::GrowlVibrato : A::Growl;
+        if (growl) return vibrato ? A::GrowlVibrato : A::Growl;
         if (vibrato) return A::Vibrato;
-        if (g.accent && lengthSec >= 0.6) return A::MarcatoLong;
-        if (g.accent && lengthSec >= 0.25) return A::MarcatoMedium;
+        if (g.accent && lengthSec >= std::max (0.6, t.marcatoMinSec)) return A::MarcatoLong;
+        if (g.accent && lengthSec >= t.marcatoMinSec) return A::MarcatoMedium;
         return A::NonVibrato;
     };
     return availableOrFallback (pick(), p);
+}
+
+void structureOrnaments (std::vector<Note>& notes, std::vector<Gesture>& gestures, double rate, double maxShortSec, const InstrumentProfile& p)
+{
+    const auto maxShort = (int64_t) std::llround (maxShortSec * rate), maxGap = (int64_t) std::llround (0.04 * rate);
+    for (size_t i = 0; i < notes.size(); ++i)
+    {
+        size_t j = i; // the run of short legato notes starting at i is [i, j)
+        while (j < notes.size() && notes[j].endSample - notes[j].startSample < maxShort
+               && (j == i || notes[j].startSample - notes[j - 1].endSample < maxGap))
+            ++j;
+        const int count = (int) (j - i);
+        if (count < 4) continue;
+
+        std::vector<int> pitches;
+        bool steps = true; // every move is a half or whole step
+        for (size_t k = i; k < j; ++k)
+        {
+            pitches.push_back (notes[k].midiPitch);
+            if (k > i) { const int d = std::abs (notes[k].midiPitch - notes[k - 1].midiPitch); steps = steps && (d == 1 || d == 2); }
+        }
+        auto distinct = pitches;
+        std::sort (distinct.begin(), distinct.end());
+        distinct.erase (std::unique (distinct.begin(), distinct.end()), distinct.end());
+        const bool trill = steps && distinct.size() == 2;
+        const bool turn = steps && distinct.size() == 3 && count <= 5
+                       && std::count (pitches.begin(), pitches.end(), distinct[1]) >= 2; // circles the middle (main) note
+        if (! trill && ! turn) continue;
+
+        const auto from = notes[i].startSample, to = notes[j - 1].endSample;
+        const auto trillArt = distinct.size() == 2 && distinct[1] - distinct[0] == 1 ? Articulation::TrillSemi : Articulation::TrillWhole;
+        for (size_t k = i; k < j; ++k) gestures[k].scoopCents = gestures[k].fallCents = 0; // the ornament is the movement
+        if (trill && p.keyswitch[(size_t) trillArt] >= 0)
+        {
+            // One held note on the main (lower) pitch; the trill samples play the alternation.
+            notes[i].endSample = to;
+            notes[i].midiPitch = distinct[0];
+            notes[i].articulation = trillArt;
+            gestures[i].vibrato = false;
+            notes.erase (notes.begin() + (long) i + 1, notes.begin() + (long) j);
+            gestures.erase (gestures.begin() + (long) i + 1, gestures.begin() + (long) j);
+            continue;
+        }
+        for (int k = 0; k < count; ++k) // written out: even and legato
+        {
+            auto& n = notes[i + (size_t) k];
+            n.startSample = from + (to - from) * k / count;
+            n.endSample = from + (to - from) * (k + 1) / count;
+            n.articulation = Articulation::NonVibrato;
+            if (k > 0) n.slurredIn = gestures[i + (size_t) k].slurredIn = true;
+        }
+        i = j - 1;
+    }
+    for (size_t k = 0; k < notes.size(); ++k) notes[k].id = (int) k;
 }
 std::vector<CurvePoint> dynamicsCurve (const std::vector<PitchFrame>& frames, double originalRate)
 {
@@ -174,19 +227,22 @@ std::vector<CurvePoint> bendCurve (const std::vector<Note>& notes, const std::ve
 }
 
 Performance mapPerformance (const std::vector<Note>& notes, const std::vector<PitchFrame>& frames, const Take& take, const InstrumentProfile& p,
-                            const std::vector<float>& envelope, Style style)
+                            const std::vector<float>& envelope, const Triggers& t)
 {
     Performance perf;
     perf.notes = notes;
-    perf.gestures = analyzeGestures (notes, frames, take.sampleRate, envelope);
+    if (t.maxNoteSec > 0)
+        for (auto& n : perf.notes) n.endSample = std::min (n.endSample, n.startSample + (int64_t) std::llround (t.maxNoteSec * take.sampleRate));
+    perf.gestures = analyzeGestures (perf.notes, frames, take.sampleRate, envelope);
     for (size_t i = 0; i < perf.notes.size(); ++i)
     {
         auto& n = perf.notes[i];
         const double len = (double) (n.endSample - n.startSample) / take.sampleRate;
         const double gapAfter = i + 1 < perf.notes.size() ? (double) (perf.notes[i + 1].startSample - n.endSample) / take.sampleRate : 1e9;
-        n.articulation = chooseArticulation (n, perf.gestures[i], len, gapAfter, p, take.pos.valid && take.pos.bpm > 0 ? take.pos.bpm : 120.0, style);
+        n.articulation = chooseArticulation (n, perf.gestures[i], len, gapAfter, p, take.pos.valid && take.pos.bpm > 0 ? take.pos.bpm : 120.0, t);
         n.slurredIn = perf.gestures[i].slurredIn; // on the note, so it survives edits
     }
+    if (t.ornaments) structureOrnaments (perf.notes, perf.gestures, take.sampleRate, t.ornamentMaxSec, p);
     perf.dynamics = dynamicsCurve (frames, take.sampleRate);
     perf.bend = bendCurve (perf.notes, perf.gestures, frames, take.sampleRate, p);
     return perf;

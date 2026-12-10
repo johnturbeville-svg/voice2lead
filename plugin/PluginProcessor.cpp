@@ -21,6 +21,13 @@ juce::StringArray feelNames()
     return names;
 }
 
+/** How a trigger reads in the panel and in FL's automation list: "120 ms", "0.5 s", "Off" at 0 when off means off. */
+juce::AudioParameterFloatAttributes units (const char* suffix, int decimals, bool zeroIsOff = false)
+{
+    return juce::AudioParameterFloatAttributes().withStringFromValueFunction ([=] (float v, int)
+        { return zeroIsOff && v <= 0.0f ? juce::String ("Off") : juce::String (v, decimals) + suffix; });
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 {
     using namespace juce;
@@ -49,8 +56,36 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
              std::make_unique<AudioParameterFloat> (ParameterID { "feelStrength", 1 }, "Feel strength",
                                                     NormalisableRange<float> (0.0f, 100.0f, 1.0f), 75.0f),
              std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing",
-                                                    NormalisableRange<float> (0.0f, 100.0f, 1.0f), 0.0f) };
+                                                    NormalisableRange<float> (0.0f, 100.0f, 1.0f), 0.0f),
+             // Triggers: when each articulation plays. Defaults = v2l::Triggers{}; a Style sets the first eight.
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigStaccatissimo", 1 }, "Staccatissimo under (ms)",
+                                                    NormalisableRange<float> (0.0f, 300.0f, 5.0f), 80.0f, units (" ms", 0)),
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigStaccato", 1 }, "Staccato under (ms)",
+                                                    NormalisableRange<float> (0.0f, 500.0f, 5.0f), 150.0f, units (" ms", 0)),
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigVibratoMin", 1 }, "Sung vibrato from (s)",
+                                                    NormalisableRange<float> (0.0f, 2.0f, 0.05f), 0.0f, units (" s", 2)),
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigAddVibrato", 1 }, "Add vibrato after (s, 0 = off)",
+                                                    NormalisableRange<float> (0.0f, 4.0f, 0.1f), 0.0f, units (" s", 1, true)),
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigGrace", 1 }, "Grace scoop from (cents)",
+                                                    NormalisableRange<float> (20.0f, 200.0f, 5.0f), 80.0f, units (" cents", 0)),
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigRip", 1 }, "Rip scoop over (cents)",
+                                                    NormalisableRange<float> (100.0f, 600.0f, 10.0f), 200.0f, units (" cents", 0)),
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigMarcato", 1 }, "Marcato accents from (s)",
+                                                    NormalisableRange<float> (0.1f, 2.0f, 0.05f), 0.25f, units (" s", 2)),
+             std::make_unique<AudioParameterChoice> (ParameterID { "trigGrowl", 1 }, "Growl",
+                                                     StringArray { "Off", "When sung", "Sung + accents" }, 1),
+             std::make_unique<AudioParameterBool> (ParameterID { "ornaments", 1 }, "Turns and trills", true),
+             std::make_unique<AudioParameterFloat> (ParameterID { "trigOrnament", 1 }, "Ornament notes under (ms)",
+                                                    NormalisableRange<float> (50.0f, 300.0f, 5.0f), 160.0f, units (" ms", 0)),
+             std::make_unique<AudioParameterFloat> (ParameterID { "maxNote", 1 }, "Max note length (s, 0 = off)",
+                                                    NormalisableRange<float> (0.0f, 8.0f, 0.1f), 0.0f, units (" s", 1, true)) };
 }
+
+// Parameters whose change re-makes the notes.
+const char* const reanalyseIds[] = { "sensitivity", "snapRoot", "snapType", "mode", "instrument", "style",
+                                     "trigStaccatissimo", "trigStaccato", "trigVibratoMin", "trigAddVibrato", "trigGrace", "trigRip",
+                                     "trigMarcato", "trigGrowl", "ornaments", "trigOrnament", "maxNote" };
+constexpr float silentPeak = 0.001f; // -60 dBFS: below this a take is treated as "no sound came in"
 } // namespace
 
 Voice2LeadProcessor::Voice2LeadProcessor()
@@ -60,7 +95,7 @@ Voice2LeadProcessor::Voice2LeadProcessor()
       params (*this, nullptr, "Params", makeLayout())
 {
     loadProfile();
-    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode", "instrument", "style" }) params.addParameterListener (id, this);
+    for (auto* id : reanalyseIds) params.addParameterListener (id, this);
 }
 
 juce::File Voice2LeadProcessor::getProfileFile (v2l::Instrument i)
@@ -153,7 +188,7 @@ v2l::ExportOptions Voice2LeadProcessor::exportOptions() const
 
 Voice2LeadProcessor::~Voice2LeadProcessor()
 {
-    for (auto* id : { "sensitivity", "snapRoot", "snapType", "mode", "instrument", "style" }) params.removeParameterListener (id, this);
+    for (auto* id : reanalyseIds) params.removeParameterListener (id, this);
     pool.removeAllJobs (true, 30000); // the worker writes into this object; let it finish first
     cancelPendingUpdate();
 }
@@ -241,8 +276,10 @@ void Voice2LeadProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         if (takePending) return; // previous take not collected yet
         clipping = false;
+        takePeak = 0.0f;
         capture.start (pos);
     }
+    takePeak = juce::jmax (takePeak.load(), peak);
 
     const int choice = (int) params.getRawParameterValue ("inputChannel")->load();
     for (int start = 0; start < n; start += (int) mono.size())
@@ -313,6 +350,7 @@ void Voice2LeadProcessor::handleAsyncUpdate()
         const auto raw = capture.takeSnapshot (trim);
         auto t = v2l::storeTake (raw.audio, raw.sampleRate, maxTakeSeconds, raw.pos); // 16-bit / 44.1 kHz
         notice = capture.overflowed() ? "Take full (30 s): recording stopped." : "";
+        if (takePeak < silentPeak) notice = noSoundHint();
         if (getSampleRate() > 0 && std::abs (getSampleRate() - takeRate) > 0.5)
             capture.prepare (getSampleRate(), maxTakeSeconds); // safe: the audio thread won't start while pending
         manualRecord = false;
@@ -382,7 +420,7 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
                 p.notes = v2l::drumNotes (v2l::detectDrums (tk, r), map, tk.sampleRate); // beatbox → drum hits
             else
             {
-                p = v2l::mapPerformance (r.notes, r.frames, tk, prof, r.envelope, (v2l::Style) settings.style);
+                p = v2l::mapPerformance (r.notes, r.frames, tk, prof, r.envelope, settings.triggers);
                 v2l::snapNotes (p.notes, settings.root, (v2l::SnapType) settings.snap); // after mapping: gestures and bends stay relative to the sung pitch
             }
             return p;
@@ -472,7 +510,43 @@ Voice2LeadProcessor::Settings Voice2LeadProcessor::currentSettings() const
     return { params.getRawParameterValue ("sensitivity")->load(),
              (int) params.getRawParameterValue ("snapRoot")->load(),
              (int) params.getRawParameterValue ("snapType")->load(),
-             isDrumsMode(), profileVersion, (int) getStyle() };
+             isDrumsMode(), profileVersion, (int) getStyle(), currentTriggers() };
+}
+
+v2l::Triggers Voice2LeadProcessor::currentTriggers() const
+{
+    auto get = [this] (const char* id) { return params.getRawParameterValue (id)->load(); };
+    v2l::Triggers t;
+    t.staccatissimoMax = get ("trigStaccatissimo") / 1000.0;
+    t.staccatoMax = get ("trigStaccato") / 1000.0;
+    t.vibratoMinSec = get ("trigVibratoMin");
+    t.addVibratoSec = get ("trigAddVibrato");
+    t.graceMinCents = get ("trigGrace");
+    t.ripMinCents = get ("trigRip");
+    t.marcatoMinSec = get ("trigMarcato");
+    t.growl = (v2l::Triggers::Growl) juce::jlimit (0, 2, (int) get ("trigGrowl"));
+    t.ornaments = get ("ornaments") > 0.5f;
+    t.ornamentMaxSec = get ("trigOrnament") / 1000.0;
+    t.maxNoteSec = get ("maxNote");
+    return t;
+}
+
+void Voice2LeadProcessor::setStyleTriggers (v2l::Style s)
+{
+    const auto t = v2l::triggersFor (s);
+    auto set = [this] (const char* id, double plain)
+    {
+        auto* prm = params.getParameter (id);
+        prm->setValueNotifyingHost (prm->convertTo0to1 ((float) plain));
+    };
+    set ("trigStaccatissimo", t.staccatissimoMax * 1000.0);
+    set ("trigStaccato", t.staccatoMax * 1000.0);
+    set ("trigVibratoMin", t.vibratoMinSec);
+    set ("trigAddVibrato", t.addVibratoSec);
+    set ("trigGrace", t.graceMinCents);
+    set ("trigRip", t.ripMinCents);
+    set ("trigMarcato", t.marcatoMinSec);
+    set ("trigGrowl", (int) t.growl);
 }
 
 void Voice2LeadProcessor::applyStyle (v2l::Style s)
@@ -488,6 +562,7 @@ void Voice2LeadProcessor::applyStyle (v2l::Style s)
     set ("feelStrength", preset.strength);
     set ("swing", preset.swing);
     set ("snapType", (float) (int) preset.snap);
+    setStyleTriggers (s); // its articulation leaning; John can then change any of them
 }
 
 void Voice2LeadProcessor::setSlot (int slot, v2l::Articulation a)
@@ -635,10 +710,19 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
     return true;
 }
 
+juce::String Voice2LeadProcessor::noSoundHint() const
+{
+    return isStandalone() ? "No sound reached Voice2Lead: pick your mic under Options > Audio/MIDI Settings."
+                          : "No sound reached Voice2Lead: in FL's Mixer, select this track, press Ctrl+Enter and set Monitor external input to On.";
+}
+
 juce::String Voice2LeadProcessor::getStatus() const
 {
     juce::String s;
-    if (capture.isCapturing()) s = "Recording... press Stop when you're done";
+    if (capture.isCapturing())
+        s = capture.size() > (int64_t) (1.5 * capture.getSampleRate()) && takePeak < silentPeak
+                ? "Recording... " + noSoundHint()
+                : juce::String ("Recording... press Stop when you're done");
     else if (analyzing) s = "Analyzing...";
     else if (lastStatus.isNotEmpty()) s = notice.isNotEmpty() ? notice + " " + lastStatus : lastStatus;
     else if (params.getRawParameterValue ("armed")->load() > 0.5f) s = "Waiting for Play: start the song in FL and sing";
@@ -782,7 +866,9 @@ void Voice2LeadProcessor::setStateInformation (const void* data, int size)
     if (! state.hasType ("Voice2LeadState")) return;
 
     const auto p = state.getChildWithName (params.state.getType());
+    const bool beforeTriggers = p.isValid() && ! p.getChildWithProperty ("id", "trigStaccato").isValid(); // checked first: replaceState adds it
     if (p.isValid()) params.replaceState (p);
+    if (beforeTriggers) setStyleTriggers (getStyle()); // keep that project's style leaning
 
     auto t = readTake (state);
     std::optional<v2l::Notes> loadedNotes;
