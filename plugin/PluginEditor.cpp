@@ -203,7 +203,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     // Tab goes panel by panel, top to bottom inside each; a mouse click doesn't leave a focus ring behind.
     int order = 1;
     for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &recordButton, &armButton, &loadButton, &instrumentBox, &modeBox, &sensitivity, &offset, &styleBox, &keyBox, &snapBox,
+             &recordButton, &armButton, &loadButton, &instrumentBox, &modeBox, &sensitivity, &offset, &styleBox, &keyBox, &snapBox, &octaveBox,
              &notesOnlyButton, &profileButton, &triggersButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
              &previewButton, &undoButton, &redoButton, &restoreButton, &saveButton, &leadSheetButton })
     {
@@ -243,7 +243,13 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
 
     for (auto* b : { &loadButton, &saveButton }) addAndMakeVisible (b);
     loadButton.onClick = [this] { chooseFileToLoad(); };
-    saveButton.onClick = [this] { chooseFileToSave(); };
+    saveButton.onClick = [this]
+    {
+        juce::PopupMenu m;
+        m.addItem ("MIDI clip (.mid)...", [this] { chooseFileToSave(); });
+        m.addItem ("Voice take (.wav), for tuning...", [this] { chooseWavToSave(); });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&saveButton));
+    };
 
     for (auto* s : { &sensitivity, &offset })
     {
@@ -268,7 +274,8 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     status.setColour (juce::Label::textColourId, juce::Colours::white);
 
     // Snap to key: the processor re-runs the analysis whenever Key or Snap changes.
-    for (auto [box, label, id] : { std::tuple { &keyBox, &keyLabel, "snapRoot" }, std::tuple { &snapBox, &snapLabel, "snapType" } })
+    for (auto [box, label, id] : { std::tuple { &keyBox, &keyLabel, "snapRoot" }, std::tuple { &snapBox, &snapLabel, "snapType" },
+                                   std::tuple { &octaveBox, &octaveLabel, "octave" } })
     {
         addAndMakeVisible (box);
         addAndMakeVisible (label);
@@ -287,6 +294,8 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     styleBox.onChange = [this] { proc.applyStyle ((v2l::Style) (styleBox.getSelectedId() - 1)); };
     keyAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "snapRoot", keyBox);
     snapAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "snapType", snapBox);
+    octaveAttach = std::make_unique<Attach::ComboBoxAttachment> (proc.params, "octave", octaveBox);
+    octaveBox.setTooltip ("Auto moves your line up or down whole octaves to sit in the horn's range (trumpet up, tuba down). Or pick it yourself.");
     snapBox.setTooltip ("Pull every note onto a scale or onto a chord's tones (Off = exactly what you sang)");
 
     // Keep your feel: applied to the dragged clip, the preview and the lead sheet (the note view shows timing as sung).
@@ -441,6 +450,21 @@ void Voice2LeadEditor::chooseFileToLoad()
                           });
 }
 
+void Voice2LeadEditor::chooseWavToSave()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Save voice take",
+                                                   juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Voice2Lead take.wav"), "*.wav");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              const auto f = fc.getResult();
+                              if (f != juce::File() && ! proc.saveTakeWav (f.withFileExtension ("wav")))
+                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Voice2Lead",
+                                                                          "Couldn't save the take to " + f.getFullPathName());
+                          });
+}
+
 void Voice2LeadEditor::chooseFileToSave()
 {
     chooser = std::make_unique<juce::FileChooser> ("Save MIDI clip", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Voice2Lead.mid"), "*.mid");
@@ -532,10 +556,11 @@ void Voice2LeadEditor::resized()
     meterArea = input.removeFromLeft (22).withTrimmedLeft (4).reduced (0, 4);
 
     auto keyCol = group (190);
-    for (auto [box, label] : { std::pair { &styleBox, &styleLabel }, std::pair { &keyBox, &keyLabel }, std::pair { &snapBox, &snapLabel } })
+    for (auto [box, label] : { std::pair { &styleBox, &styleLabel }, std::pair { &keyBox, &keyLabel }, std::pair { &snapBox, &snapLabel },
+                               std::pair { &octaveBox, &octaveLabel } })
     {
-        auto row = keyCol.removeFromTop (37).reduced (0, 2);
-        label->setBounds (row.removeFromLeft (50));
+        auto row = keyCol.removeFromTop (28).reduced (0, 1);
+        label->setBounds (row.removeFromLeft (62));
         box->setBounds (row);
     }
 

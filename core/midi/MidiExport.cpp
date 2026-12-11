@@ -59,6 +59,7 @@ juce::MidiFile buildMidi (const std::vector<Note>& notes, const Take& take, cons
     Performance perf;
     perf.notes = notes;
     juce::MidiMessageSequence track;
+    if (o.gmProgram >= 0) track.addEvent (juce::MidiMessage::programChange (o.channel, juce::jlimit (0, 127, o.gmProgram)), 0);
     for (const auto& n : clipNotes (perf, take, plain, o)) // same timing rules as the performance clip
     {
         track.addEvent (juce::MidiMessage::noteOn (o.channel, n.pitch, vel (n.velocity)), n.on);

@@ -40,9 +40,17 @@ void setSlotArticulation (InstrumentProfile& p, int slot, Articulation a)
 const char* instrumentName (Instrument i)
 {
     static const char* names[] = { "Tenor Sax", "Trumpet", "Mute Trumpet", "Flugelhorn", "Tenor Trombone", "Bass Trombone", "Tuba",
-                                   "Alto Sax", "Baritone Sax" };
+                                   "Alto Sax", "Baritone Sax", "Trumpet 2" };
     static_assert (std::size (names) == (size_t) Instrument::Count);
     return i < Instrument::Count ? names[(int) i] : "";
+}
+
+int gmProgram (Instrument i)
+{
+    // GM has no flugelhorn or bass trombone: they take Trumpet and Trombone.
+    static const int programs[] = { 66, 56, 59, 56, 57, 57, 58, 65, 67, 56 };
+    static_assert (std::size (programs) == (size_t) Instrument::Count);
+    return i < Instrument::Count ? programs[(int) i] : 0;
 }
 
 InstrumentProfile defaultProfile (Instrument i)
@@ -50,9 +58,9 @@ InstrumentProfile defaultProfile (Instrument i)
     auto p = soloTenorDefault();
     if (i == Instrument::TenorSax) return p;
     // Concert-pitch MIDI ranges. Trumpet, Mute Trumpet, Alto and Bari are Kontakt's blue keys (John's screenshots, 2026-12-10).
-    // shortcut: Flugelhorn and the trombones and tuba are textbook ranges; replace with their blue keys once John sends them.
+    // shortcut: Flugelhorn, the trombones and tuba are textbook ranges, Trumpet 2 copies Trumpet 1; replace with their blue keys once John sends them.
     struct Range { int low, high; };
-    static const Range ranges[] = { { 44, 76 }, { 52, 89 }, { 52, 84 }, { 52, 82 }, { 40, 74 }, { 34, 67 }, { 26, 60 }, { 49, 81 }, { 36, 68 } };
+    static const Range ranges[] = { { 44, 76 }, { 52, 89 }, { 52, 84 }, { 52, 82 }, { 40, 74 }, { 34, 67 }, { 26, 60 }, { 49, 81 }, { 36, 68 }, { 52, 89 } };
     static_assert (std::size (ranges) == (size_t) Instrument::Count);
     p.name = instrumentName (i);
     p.lowNote = ranges[(int) i].low;

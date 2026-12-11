@@ -53,6 +53,8 @@ public:
     void stopManualRecord() { manualRecord = false; disarm(); }
     bool isRecording() const { return capture.isCapturing(); }
 
+    /** The current take as a 16-bit mono WAV (for tuning takes). False if there is no take or it can't be written. */
+    bool saveTakeWav (const juce::File& dest) const;
     bool loadAudioFile (const juce::File&);
     void reanalyzeNotes(); // re-run note splitting with the current Sensitivity
 
@@ -105,13 +107,15 @@ private:
     {
         float sensitivity = -1; int root = 0, snap = 0; bool drums = false; int profileVersion = 0, style = 0;
         v2l::Triggers triggers;
+        int octave = 0; // the Octave menu: 0 = Auto, else 1..5 = -2..+2
         bool operator== (const Settings& o) const { return juce::exactlyEqual (sensitivity, o.sensitivity) && root == o.root && snap == o.snap && drums == o.drums
-                                                           && profileVersion == o.profileVersion && style == o.style && triggers == o.triggers; }
+                                                           && profileVersion == o.profileVersion && style == o.style && triggers == o.triggers && octave == o.octave; }
     };
     Settings currentSettings() const;
     v2l::Triggers currentTriggers() const;
     void setStyleTriggers (v2l::Style);
     juce::String noSoundHint() const; // what to fix when a take came in silent
+
     struct Finished { v2l::AnalysisResult result; v2l::Performance performance; Settings settings; bool newTake = true; };
     struct Refreshed { int id; v2l::AnalysisResult result; Settings settings; v2l::Performance perf; };
     void applyRefreshed();

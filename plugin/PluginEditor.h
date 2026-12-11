@@ -22,6 +22,7 @@ private:
     void refreshFromResult();
     void chooseFileToLoad();
     void chooseFileToSave();
+    void chooseWavToSave();
     void saveLeadSheet (bool tenorBb);
 
     Voice2LeadProcessor& proc;
@@ -32,18 +33,18 @@ private:
     juce::ToggleButton armButton { "Wait for Play" };
     juce::TextButton recordButton { juce::String::fromUTF8 ("\xe2\x97\x8f Record") };
     juce::TextButton loadButton { "Load..." };
-    juce::TextButton saveButton { "Save .mid..." };
+    juce::TextButton saveButton { "Save..." };
     juce::TextButton profileButton { "Keyswitches..." };
     juce::TextButton triggersButton { "Triggers..." };
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
     juce::TextButton previewButton { "Preview" };
     juce::TextButton leadSheetButton { "Lead sheet..." };
     juce::ToggleButton notesOnlyButton { "Notes only" }, keepTakesButton { "Keep takes" };
-    juce::ComboBox keyBox, snapBox, feelBox, modeBox, instrumentBox, styleBox;
+    juce::ComboBox keyBox, snapBox, feelBox, modeBox, instrumentBox, styleBox, octaveBox;
     juce::Slider strengthSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     juce::Slider swingSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
     juce::Label feelLabel { {}, "Feel" }, strengthLabel { {}, "Strength" }, swingLabel { {}, "Swing" };
-    juce::Label keyLabel { {}, "Key" }, snapLabel { {}, "Snap" }, styleLabel { {}, "Style" };
+    juce::Label keyLabel { {}, "Key" }, snapLabel { {}, "Snap" }, styleLabel { {}, "Style" }, octaveLabel { {}, "Octave" };
     juce::Slider sensitivity { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::Slider offset { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
     juce::Label sensitivityLabel { {}, "Sensitivity" }, offsetLabel { {}, "Offset ms" };
@@ -52,7 +53,7 @@ private:
     MidiDragHandle dragHandle;
 
     std::unique_ptr<Attach::ButtonAttachment> armAttach, notesOnlyAttach, keepTakesAttach;
-    std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach, feelAttach, modeAttach, instrumentAttach;
+    std::unique_ptr<Attach::ComboBoxAttachment> keyAttach, snapAttach, feelAttach, modeAttach, instrumentAttach, octaveAttach;
     std::unique_ptr<Attach::SliderAttachment> strengthAttach, swingAttach;
     std::unique_ptr<Attach::SliderAttachment> sensitivityAttach, offsetAttach;
     std::unique_ptr<juce::FileChooser> chooser;

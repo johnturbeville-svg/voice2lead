@@ -10,7 +10,7 @@
 namespace v2l
 {
 /** A playing style: one click sets feel and snap (stylePreset), and it leans the articulation choices. New ones go last. */
-enum class Style { Original, ModernJazz, FiftiesJazz, Blues, Latin, Reggae, Count };
+enum class Style { Original, ModernJazz, FiftiesJazz, Blues, Latin, Reggae, DeltaBlues, AfroCuban, Salsa, Reggaeton, Funk, BigBand, Count }; // append only: projects store the index
 const char* styleName (Style);
 struct StylePreset { FeelGrid grid; float strength, swing; SnapType snap; }; // strength and swing in percent
 StylePreset stylePreset (Style);
@@ -52,7 +52,12 @@ struct Performance
     std::vector<Gesture> gestures;    // one per note
     std::vector<CurvePoint> dynamics; // CC values 20..127
     std::vector<CurvePoint> bend;     // pitch wheel -8192..8191, 0 = centre
+    int octaveShift = 0;              // whole octaves the sung line was moved to suit the instrument
 };
+
+/** Whole octaves (-3..+3) to move a sung line by so the most notes fall in [low, high]. Then the line's middle note
+    should sit in the middle two-thirds of the range (the horn's comfortable register); then the smaller move wins. */
+int bestOctaveShift (const std::vector<Note>& notes, int low, int high);
 
 /** CC11 curve following the voice's loudness: thinned to >= 15 ms apart and changes >= 2. */
 /** Comping: replaces target's points in [from, to) with source's (shifted by offset), jumping to the source's value

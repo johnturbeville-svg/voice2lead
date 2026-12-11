@@ -155,6 +155,7 @@ struct ProcessorTest : juce::UnitTest
         {
             Rig rig;
             rig.hz = 110.0; // A2: fine on tenor sax, below a trumpet
+            rig.setParam ("octave", 3.0f); // "0": as sung, so the low note is flagged
             rig.recordTake (100);
             rig.settle();
             expectEquals (rig.proc.countOutOfRange(), 0);
@@ -213,6 +214,35 @@ struct ProcessorTest : juce::UnitTest
             rig.recordTake (100);
             rig.settle();
             expect (! rig.proc.getStatus().contains ("Monitor external input"), rig.proc.getStatus());
+        }
+
+        beginTest ("autoOctaveLiftsTheLineForTrumpet");
+        {
+            Rig rig; // sings A3 (57)
+            rig.setParam ("instrument", (float) (int) v2l::Instrument::Trumpet);
+            rig.recordTake (100);
+            rig.settle();
+            expect (! rig.proc.getPerformance().notes.empty() && rig.proc.getPerformance().notes[0].midiPitch == 69, "up an octave");
+            expect (rig.proc.getStatus().contains ("up 1 octave for the Trumpet"), rig.proc.getStatus());
+            rig.setParam ("octave", 3.0f); // "0": exactly as sung
+            rig.settle();
+            expectEquals (rig.proc.getPerformance().notes[0].midiPitch, 57);
+        }
+
+        beginTest ("takeSavesAsWav");
+        {
+            Rig rig;
+            rig.recordTake (100);
+            rig.settle();
+            const auto f = juce::File::createTempFile (".wav");
+            expect (rig.proc.saveTakeWav (f));
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+            expect (r != nullptr && r->numChannels == 1 && r->bitsPerSample == 16
+                    && (int) r->lengthInSamples == (int) rig.proc.getTake().audio.size());
+            r.reset();
+            f.deleteFile();
         }
 
         beginTest ("triggerChangeRemapsTheNotes");
@@ -336,13 +366,18 @@ struct ClipTest : juce::UnitTest
             rig.setParam ("notesOnly", 1.0f);
             rig.recordTake (100);
             rig.settle();
-            int notes = 0;
-            for (auto& m : events (rig.proc.makeClip()))
+            int notes = 0, programs = 0;
+            const auto clip = rig.proc.makeClip();
+            for (auto& m : events (clip))
             {
                 expect (! m.isController() && ! m.isPitchWheel());
                 notes += m.isNoteOn() ? 1 : 0;
+                if (m.isProgramChange()) { ++programs; expectEquals (m.getProgramChangeNumber(), 66, "GM Tenor Sax, for PADLAB"); }
             }
             expectEquals (notes, 1);
+            expectEquals (programs, 1);
+            if (auto dir = juce::SystemStats::getEnvironmentVariable ("V2L_SNAPSHOT", {}); dir.isNotEmpty()) // for checking in PADLAB
+                v2l::writeMidiFile (clip, juce::File (dir).getChildFile ("notes-only.mid"));
         }
 
         beginTest ("snapAppliesToClip");
