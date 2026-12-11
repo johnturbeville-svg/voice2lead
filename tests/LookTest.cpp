@@ -92,6 +92,10 @@ struct LookTest : juce::UnitTest
             ed->setSize (1210, 440);
             keep (ed->createComponentSnapshot (ed->getLocalBounds()), "editor-with-notes");
             expect (proc.getPerformance().notes.size() >= 4, juce::String ((int) proc.getPerformance().notes.size()) + " notes");
+            juce::Button* copy = nullptr;
+            for (auto* c : ed->getChildren())
+                if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == "Copy MIDI") copy = b;
+            expect (copy != nullptr && copy->isEnabled(), "Copy MIDI is ready once there are notes");
             file.deleteFile();
         }
 

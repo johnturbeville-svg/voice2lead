@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "midi/MidiExport.h"
+#include "MidiClipboard.h"
 #include <tuple>
 
 namespace
@@ -205,7 +206,7 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     for (juce::Component* c : std::initializer_list<juce::Component*> {
              &recordButton, &armButton, &loadButton, &instrumentBox, &modeBox, &sensitivity, &offset, &styleBox, &keyBox, &snapBox, &octaveBox,
              &notesOnlyButton, &profileButton, &triggersButton, &keepTakesButton, &feelBox, &strengthSlider, &swingSlider, &noteStrip,
-             &previewButton, &undoButton, &redoButton, &restoreButton, &saveButton, &leadSheetButton })
+             &previewButton, &undoButton, &redoButton, &restoreButton, &copyButton, &saveButton, &leadSheetButton })
     {
         c->setExplicitFocusOrder (order++);
         if (c != &noteStrip) c->setMouseClickGrabsKeyboardFocus (false);
@@ -376,6 +377,18 @@ Voice2LeadEditor::Voice2LeadEditor (Voice2LeadProcessor& p) : AudioProcessorEdit
     noteStrip.setTooltip ("Click to select (Shift/Ctrl adds), drag up/down to move, right-click for more. Delete removes; arrow keys move.");
     addAndMakeVisible (dragHandle);
     dragHandle.makeMidi = [this] { return proc.makeClip(); };
+    addAndMakeVisible (copyButton);
+    copyButton.setTooltip ("Copy the clip. In FL's piano roll press Shift+Ctrl+V (Paste from MIDI clipboard): plain Ctrl+V only pastes FL's own notes");
+    copyButton.onClick = [this]
+    {
+        auto* peer = getPeer();
+        const bool ok = copyMidiToClipboard (proc.makeClip(), peer != nullptr ? peer->getNativeHandle() : nullptr);
+        copyButton.setButtonText (ok ? juce::String::fromUTF8 ("Copied \xe2\x9c\x93") : juce::String ("Copy failed"));
+        juce::Timer::callAfterDelay (2500, [safe = juce::Component::SafePointer<Voice2LeadEditor> (this)]
+        {
+            if (safe != nullptr) safe->copyButton.setButtonText ("Copy MIDI");
+        });
+    };
 
     proc.onNotesChanged = [this] { refreshFromResult(); };
     refreshFromResult();
@@ -405,6 +418,7 @@ void Voice2LeadEditor::refreshFromResult()
     noteStrip.setNotes (proc.getTake(), proc.getPerformance().notes, proc.getTakeId());
     const bool hasNotes = ! proc.getPerformance().notes.empty();
     dragHandle.setEnabled (hasNotes);
+    copyButton.setEnabled (hasNotes);
     saveButton.setEnabled (hasNotes);
     dragHandle.repaint();
 }
@@ -584,6 +598,7 @@ void Voice2LeadEditor::resized()
     auto bottom = r.removeFromBottom (40);
     leadSheetButton.setBounds (bottom.removeFromRight (130).reduced (2));
     saveButton.setBounds (bottom.removeFromRight (130).reduced (2));
+    copyButton.setBounds (bottom.removeFromRight (120).reduced (2));
     dragHandle.setBounds (bottom.removeFromRight (140).reduced (2));
     bottom.removeFromRight (8);
     restoreButton.setBounds (bottom.removeFromRight (90).reduced (2));

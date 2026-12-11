@@ -14,6 +14,7 @@ target_sources(Voice2Lead PRIVATE
     PluginEditor.cpp
     NoteStrip.cpp
     MidiDragHandle.cpp
+    MidiClipboard.cpp
     VrfxLook.cpp)
 
 juce_add_binary_data(v2l_assets SOURCES ${CMAKE_SOURCE_DIR}/assets/vrfx-portrait.png)

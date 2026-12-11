@@ -52,3 +52,9 @@ Voice2Lead uses Kontakt's factory keyswitch layout for these horns until you con
 ## Legato
 Voice2Lead joins slurred notes by overlapping them slightly. In Session Horns, overlapping notes give legato transitions when the patch's **Legato** play mode is on.
 - [ ] In the Tenor Sax patch, find the Legato switch (play-mode or voicing settings) and turn it on. Play two overlapping notes: you hear a smooth slur, not two attacks. Tell Claude where the switch is, or send a screenshot if you can't find it.
+
+## Copy MIDI
+- [ ] Make a take, click **Copy MIDI**. The button says "Copied ✓" for a moment.
+- [ ] Open the Kontakt channel's piano roll and press **Shift+Ctrl+V** (piano roll menu → File → Paste from MIDI clipboard). Plain Ctrl+V won't work: it only pastes notes copied inside FL. FL shows its MIDI import box. Click Accept, and the notes and keyswitches appear.
+- [ ] If FL says there's nothing to paste, or the menu item is greyed out, tell me. I'll read which clipboard format FL itself uses (from your PC, after you use **Copy to MIDI clipboard** in one of FL's piano rolls) and match it exactly.
+- [ ] After Copy MIDI, press Ctrl+V in an Explorer folder: Voice2Lead_clip.mid lands there.

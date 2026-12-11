@@ -34,6 +34,7 @@ private:
     juce::TextButton recordButton { juce::String::fromUTF8 ("\xe2\x97\x8f Record") };
     juce::TextButton loadButton { "Load..." };
     juce::TextButton saveButton { "Save..." };
+    juce::TextButton copyButton { "Copy MIDI" };
     juce::TextButton profileButton { "Keyswitches..." };
     juce::TextButton triggersButton { "Triggers..." };
     juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, restoreButton { "Restore" };
