@@ -91,6 +91,19 @@ struct MidiTest : juce::UnitTest
                 }
         }
 
+        beginTest ("notesOnlyCanNameTheHornForGM");
+        {
+            v2l::ExportOptions o;
+            o.gmProgram = v2l::gmProgram (v2l::Instrument::Trumpet);
+            auto f = v2l::buildMidi ({ note (0, 0.2, 60) }, takeAt (120), o);
+            int programs = 0;
+            for (int t = 0; t < f.getNumTracks(); ++t)
+                for (auto& m : events (f, t))
+                    if (m.isProgramChange()) { ++programs; expectEquals (m.getProgramChangeNumber(), 56); expectEquals (m.getTimeStamp(), 0.0); }
+            expectEquals (programs, 1);
+            expectEquals (v2l::gmProgram (v2l::Instrument::TenorSax), 66, "GM 67 Tenor Sax");
+        }
+
         beginTest ("roundTrip");
         {
             auto tmp = juce::File::createTempFile (".mid");

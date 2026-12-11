@@ -13,6 +13,7 @@ struct ExportOptions
     int ppq = 960;
     int channel = 1;
     bool notesOnly = false; // performance clips only: plain notes, no keyswitches, CC or bend
+    int gmProgram = -1;     // notes-only clips: a General MIDI program change (0-127) first, so PADLAB and GM players pick the horn
     FeelGrid grid = FeelGrid::Off; // keep your feel: quantize toward this grid...
     float strength = 0.0f;         // ...by this much (0..1)
     float swing = 0.0f;            // and delay off-beats (0..1, 1 = triplet shuffle)

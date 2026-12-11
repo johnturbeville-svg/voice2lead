@@ -53,6 +53,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
                  StringArray names;
                  for (int i = 0; i < (int) v2l::Instrument::Count; ++i) names.add (v2l::instrumentName ((v2l::Instrument) i));
                  return names; }(), 0),
+             std::make_unique<AudioParameterChoice> (ParameterID { "octave", 1 }, "Octave",
+                                                     StringArray { "Auto", "-2", "-1", "0", "+1", "+2" }, 0), // Auto: fit the horn's range
              std::make_unique<AudioParameterFloat> (ParameterID { "feelStrength", 1 }, "Feel strength",
                                                     NormalisableRange<float> (0.0f, 100.0f, 1.0f), 75.0f),
              std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing",
@@ -87,7 +89,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout makeLayout()
 }
 
 // Parameters whose change re-makes the notes.
-const char* const reanalyseIds[] = { "sensitivity", "snapRoot", "snapType", "mode", "instrument", "style",
+const char* const reanalyseIds[] = { "sensitivity", "snapRoot", "snapType", "mode", "instrument", "style", "octave",
                                      "trigStaccatissimo", "trigStaccato", "trigVibratoMin", "trigAddVibrato", "trigGrace", "trigRip",
                                      "trigMarcato", "trigGrowl", "ornaments", "trigOrnament", "maxNote" };
 constexpr float silentPeak = 0.001f; // -60 dBFS: below this a take is treated as "no sound came in"
@@ -185,6 +187,7 @@ v2l::ExportOptions Voice2LeadProcessor::exportOptions() const
 {
     v2l::ExportOptions o;
     o.notesOnly = isDrumsMode() || params.getRawParameterValue ("notesOnly")->load() > 0.5f; // drums: plain hits
+    if (o.notesOnly && ! isDrumsMode()) o.gmProgram = v2l::gmProgram (selectedInstrument()); // PADLAB / GM players pick the horn
     o.grid = (v2l::FeelGrid) (int) params.getRawParameterValue ("feelGrid")->load();
     o.strength = params.getRawParameterValue ("feelStrength")->load() / 100.0f;
     o.swing = params.getRawParameterValue ("swing")->load() / 100.0f;
@@ -428,6 +431,8 @@ void Voice2LeadProcessor::startAnalysis (v2l::Take t, bool newTake)
             else
             {
                 p = v2l::mapPerformance (r.notes, r.frames, tk, prof, r.envelope, settings.triggers);
+                p.octaveShift = settings.octave == 0 ? v2l::bestOctaveShift (p.notes, prof.lowNote, prof.highNote) : settings.octave - 3;
+                for (auto& n : p.notes) n.midiPitch += 12 * p.octaveShift;
                 v2l::snapNotes (p.notes, settings.root, (v2l::SnapType) settings.snap); // after mapping: gestures and bends stay relative to the sung pitch
             }
             return p;
@@ -517,7 +522,7 @@ Voice2LeadProcessor::Settings Voice2LeadProcessor::currentSettings() const
     return { params.getRawParameterValue ("sensitivity")->load(),
              (int) params.getRawParameterValue ("snapRoot")->load(),
              (int) params.getRawParameterValue ("snapType")->load(),
-             isDrumsMode(), profileVersion, (int) getStyle(), currentTriggers() };
+             isDrumsMode(), profileVersion, (int) getStyle(), currentTriggers(), (int) params.getRawParameterValue ("octave")->load() };
 }
 
 v2l::Triggers Voice2LeadProcessor::currentTriggers() const
@@ -717,6 +722,21 @@ bool Voice2LeadProcessor::loadAudioFile (const juce::File& file)
     return true;
 }
 
+bool Voice2LeadProcessor::saveTakeWav (const juce::File& dest) const
+{
+    const auto& t = getTake();
+    if (t.audio.empty()) return false;
+    dest.deleteFile();
+    auto file = std::make_unique<juce::FileOutputStream> (dest);
+    if (file->failedToOpen()) return false;
+    std::unique_ptr<juce::OutputStream> out = std::move (file);
+    const auto options = juce::AudioFormatWriterOptions{}.withSampleRate (t.sampleRate).withNumChannels (1).withBitsPerSample (16);
+    auto writer = juce::WavAudioFormat().createWriterFor (out, options);
+    if (writer == nullptr) return false;
+    const float* data = t.audio.data();
+    return writer->writeFromFloatArrays (&data, 1, (int) t.audio.size());
+}
+
 juce::String Voice2LeadProcessor::noSoundHint() const
 {
     return isStandalone() ? "No sound reached Voice2Lead: pick your mic under Options > Audio/MIDI Settings."
@@ -737,6 +757,8 @@ juce::String Voice2LeadProcessor::getStatus() const
     if (profileNotice.isNotEmpty()) s = profileNotice + " " + s;
     if (kept.size() > 1 && ! capture.isCapturing())
         s << "  |  take " << (int) kept.size() << " of " << (int) kept.size() << " (right-click a note to use an earlier take)";
+    if (const int k = performance.octaveShift; k != 0 && ! capture.isCapturing() && ! isDrumsMode() && ! performance.notes.empty())
+        s << "  |  " << (k > 0 ? "up " : "down ") << std::abs (k) << (std::abs (k) == 1 ? " octave" : " octaves") << " for the " << profile.name;
     if (const int out = countOutOfRange(); out > 0 && ! capture.isCapturing())
         s << "  |  " << out << (out == 1 ? " note is" : " notes are") << " outside the " << profile.name
           << " range (red): select, right-click, Octave up/down";

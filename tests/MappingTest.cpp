@@ -210,6 +210,34 @@ struct MappingTest : juce::UnitTest
             expect (notes.size() == before.size() && notes[2].startSample == before[2].startSample, "scale run untouched");
         }
 
+        beginTest ("octaveFitsTheHorn");
+        {
+            auto line = [] (std::initializer_list<int> pitches)
+            {
+                std::vector<v2l::Note> notes;
+                for (int p : pitches) notes.push_back ({ (int) notes.size(), 0, 100, p, 0.9f, 100, false });
+                return notes;
+            };
+            const auto voice = line ({ 50, 53, 55, 57, 60, 62 }); // a man's voice, D3 to D4
+            expectEquals (v2l::bestOctaveShift (voice, 44, 76), 0, "tenor sax: as sung");
+            expectEquals (v2l::bestOctaveShift (voice, 52, 89), 1, "trumpet: up one");
+            expectEquals (v2l::bestOctaveShift (voice, 26, 60), -1, "tuba: down one");
+            expectEquals (v2l::bestOctaveShift (line ({ 74, 76, 79 }), 26, 60), -2, "a high voice on tuba: down two, into its comfortable register");
+            expectEquals (v2l::bestOctaveShift (voice, 36, 68), 0, "bari: as sung");
+            expectEquals (v2l::bestOctaveShift (line ({ 69 }), 44, 76), 0, "one A4 on tenor stays put");
+            expectEquals (v2l::bestOctaveShift ({}, 52, 89), 0);
+        }
+
+        beginTest ("hornStyles");
+        {
+            expectEquals (juce::String (v2l::styleName (v2l::Style::BigBand)), juce::String ("Big Band"));
+            expectEquals (v2l::triggersFor (v2l::Style::Salsa).ripMinCents, 150.0f, "salsa trumpets rip");
+            expect (v2l::triggersFor (v2l::Style::DeltaBlues).growl == v2l::Triggers::Growl::SungAndAccents);
+            expect (v2l::stylePreset (v2l::Style::Funk).grid == v2l::FeelGrid::Sixteenth);
+            for (int i = 0; i < (int) v2l::Style::Count; ++i)
+                expect (juce::String (v2l::styleName ((v2l::Style) i)).isNotEmpty());
+        }
+
         beginTest ("maxNoteLengthCutsHeldNotes");
         {
             v2l::Take t;

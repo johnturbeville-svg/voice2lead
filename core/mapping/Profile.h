@@ -23,8 +23,10 @@ struct InstrumentProfile
 InstrumentProfile soloTenorDefault();
 
 /** Session Horns Pro's solo instruments (Trumpet 1 and 2 share a profile). New ones go last: projects store the index. */
-enum class Instrument { TenorSax, Trumpet, MuteTrumpet, Flugelhorn, TenorTrombone, BassTrombone, Tuba, AltoSax, BaritoneSax, Count };
+enum class Instrument { TenorSax, Trumpet, MuteTrumpet, Flugelhorn, TenorTrombone, BassTrombone, Tuba, AltoSax, BaritoneSax, Trumpet2, Count }; // append only
 const char* instrumentName (Instrument);
+/** The closest General MIDI program (0-based: Tenor Sax = 66), for notes-only clips played by GM instruments such as PADLAB's. */
+int gmProgram (Instrument);
 /** Tenor Sax is John's layout. The others use Kontakt's factory slots (C-1..G-1, G#-1 empty) and their own range;
     confirmed where John's screenshots showed the panel (Trumpet 1, Mute Trumpet, Baritone Sax). */
 InstrumentProfile defaultProfile (Instrument);

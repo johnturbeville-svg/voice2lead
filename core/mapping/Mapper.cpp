@@ -1,4 +1,5 @@
 #include "Mapper.h"
+#include <tuple>
 #include "analysis/Onsets.h"
 #include <juce_core/juce_core.h>
 #include <algorithm>
@@ -37,7 +38,8 @@ Articulation availableOrFallback (Articulation a, const InstrumentProfile& p)
 
 const char* styleName (Style s)
 {
-    static const char* names[] = { "Original", "Modern Jazz", "50s Jazz", "Blues", "Latin", "Reggae" };
+    static const char* names[] = { "Original", "Modern Jazz", "50s Jazz", "Blues", "Latin", "Reggae",
+                                   "Delta Blues", "Afro-Cuban", "Salsa", "Reggaeton", "Funk", "Big Band" };
     static_assert (std::size (names) == (size_t) Style::Count);
     return s < Style::Count ? names[(int) s] : "";
 }
@@ -53,8 +55,35 @@ StylePreset stylePreset (Style s)
         case Style::Blues:       return { G::EighthTriplet, 50, 0, S::Blues };      // shuffle on the triplet grid
         case Style::Latin:       return { G::Sixteenth, 75, 0, S::Minor };          // tight, straight sixteenths
         case Style::Reggae:      return { G::Eighth, 60, 20, S::MinorPentatonic };  // laid back, a touch of lilt
+        case Style::DeltaBlues:  return { G::Off, 75, 0, S::Blues };                // loose, as sung, bluesy notes
+        case Style::AfroCuban:   return { G::Sixteenth, 70, 0, S::Off };            // clave-tight, chromatic jazz lines
+        case Style::Salsa:       return { G::Sixteenth, 85, 0, S::Minor };          // locked to the montuno
+        case Style::Reggaeton:   return { G::Sixteenth, 85, 0, S::Minor };          // dembow-tight stabs
+        case Style::Funk:        return { G::Sixteenth, 80, 10, S::MinorPentatonic }; // tight sixteenths, a hair of swing
+        case Style::BigBand:     return { G::Eighth, 60, 65, S::Off };              // swing eighths
         default:                 return { G::Off, 75, 0, S::Off };                  // exactly as sung
     }
+}
+
+int bestOctaveShift (const std::vector<Note>& notes, int low, int high)
+{
+    if (notes.empty()) return 0;
+    std::vector<int> pitches;
+    for (auto& n : notes) pitches.push_back (n.midiPitch);
+    std::nth_element (pitches.begin(), pitches.begin() + (long) pitches.size() / 2, pitches.end());
+    const int median = pitches[pitches.size() / 2];
+    const double third = (high - low) / 6.0; // the comfortable register: the middle two-thirds of the range
+    int best = 0;
+    std::tuple<int, bool, int, double> bestScore { -1, false, 0, 0 };
+    for (int k = -3; k <= 3; ++k)
+    {
+        const auto in = (int) std::count_if (notes.begin(), notes.end(), [&] (const Note& n) { return n.midiPitch + 12 * k >= low && n.midiPitch + 12 * k <= high; });
+        const int m = median + 12 * k;
+        // Most notes in range, then a comfortable middle, then the smallest move (as sung when it already suits), then nearest the middle.
+        const std::tuple<int, bool, int, double> score { in, m >= low + third && m <= high - third, -std::abs (k), -std::abs (m - (low + high) / 2.0) };
+        if (score > bestScore) { bestScore = score; best = k; }
+    }
+    return best;
 }
 
 bool Triggers::operator== (const Triggers& o) const
@@ -78,6 +107,14 @@ Triggers triggersFor (Style s)
         case Style::Blues:       t.growl = G::SungAndAccents; t.graceMinCents = 50; break; // dig in: growls and bends
         case Style::Latin:       t.staccatissimoMax = 0.1; t.staccatoMax = 0.25; t.vibratoMinSec = 0.8; t.growl = G::Off; break; // punchy
         case Style::Reggae:      t.staccatoMax = 0.12; t.vibratoMinSec = 1.0; t.growl = G::Off; break; // smooth and plain
+        case Style::DeltaBlues:  t.graceMinCents = 40; t.ripMinCents = 250; t.vibratoMinSec = 0.4; t.growl = G::SungAndAccents; break; // bent and dirty
+        case Style::AfroCuban:   t.staccatissimoMax = 0.1; t.staccatoMax = 0.22; t.marcatoMinSec = 0.2; t.vibratoMinSec = 0.6; t.growl = G::Off; break;
+        case Style::Salsa:       t.staccatissimoMax = 0.12; t.staccatoMax = 0.25; t.marcatoMinSec = 0.18; t.ripMinCents = 150; // bright stabs, rips up
+                                 t.vibratoMinSec = 0.8; t.growl = G::Off; break;
+        case Style::Reggaeton:   t.staccatissimoMax = 0.12; t.staccatoMax = 0.22; t.marcatoMinSec = 0.2; t.vibratoMinSec = 1.0; t.growl = G::Off; break;
+        case Style::Funk:        t.staccatissimoMax = 0.1; t.staccatoMax = 0.22; t.marcatoMinSec = 0.15; t.ripMinCents = 150; // horn-section punches
+                                 t.vibratoMinSec = 1.0; break;
+        case Style::BigBand:     t.addVibratoSec = 0.6; t.marcatoMinSec = 0.2; t.ripMinCents = 150; break; // shout-chorus rips, lush long notes
         default: break;
     }
     return t;
